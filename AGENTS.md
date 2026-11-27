@@ -862,3 +862,12 @@ cd frontend && npm run dev
 
 
 - **库入口与回归范围（2026-10-21）**：§17.555。r1178核8公共入口(raw1两/raw2三/raw3三)与28函数原文，*_locked不获取EX；routing三版联审。四candidate suite38函数/74静态组合，12compat源312624B/273函数/734已知组合+4未解析，不是实际collection或完整COMPAT。279证据7240389B，增11去重后290/7510229B，非runtime manifest；旧overlay不证明source适配。no-owner shared gate可早退完整integrity但preflight仍核，opaque/closed不代H03/H05。旧21seals1768/81764020B/159/55+State18/r1174六/r1175十九11before8缺保持。live仍r1171+r1174，无新runner/admission/运行安装，原30call2child1990365B及已过截止同。原发布因及完整Goal未完，active。入口data/t16-h02-entry-regression-scope-r1178/CURRENT-STATUS-01.md。
+
+## 构建产物与磁盘卫生
+
+可重建产物：`.mimosa` 等运行/构建状态缓存。2026-11-27 本机实测`.mimosa` 达 1.89 GB。
+
+- 每轮任务结束前删掉本次生成的产物；只保留当天产物，超过 7 天的日期目录一律清。
+- 交付说明写一行：`产物：本次 X GB，已清理 Y GB，保留 Z GB（原因）`。
+- 只删自己产生的目录；`node_modules`、包管理器 store 属依赖，默认不删；不确定归属的列给用户。
+- 判定标准见 `~/.agents/standards/artifact-hygiene.md`。
