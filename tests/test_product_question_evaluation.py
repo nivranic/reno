@@ -1,5 +1,6 @@
 """20 synthetic renovation cases: retrieval/material QA, NOT live-model quality."""
 import json
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -65,3 +66,25 @@ def test_follow_up_uses_previous_user_object_not_assistant_assertions(library, m
     assert prompts
     assert response["degraded"] is False
     assert "budget_wait" not in response
+
+
+def test_reference_prompt_distinguishes_unknown_time_from_video_start(library, monkeypatch):
+    with closing(db.connect()) as con, con:
+        con.execute("UPDATE evidence_ref SET start_ms=NULL, end_ms=NULL WHERE atom_id=?",
+                    ("qa_waterproof_height_a",))
+    prompts = []
+    monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (prompts.extend(messages) or "受控回答 [1]", "qa"))
+
+    response = ask.ask("卫生间防水高度应该是多少？", k=8)
+
+    refs = {ref["atom_id"]: ref for ref in response["refs"]}
+    unknown = refs["qa_waterproof_height_a"]
+    at_start = refs["qa_waterproof_height_b"]
+    assert unknown["ms"] is None
+    assert at_start["ms"] == 0
+    material = prompts[-1]["content"].splitlines()
+    unknown_line = next(line for line in material if line.startswith(f"[{unknown['n']}] "))
+    at_start_line = next(line for line in material if line.startswith(f"[{at_start['n']}] "))
+    assert "来源[qa] 时间点未知(asr)" in unknown_line
+    assert "00:00" not in unknown_line
+    assert "来源[qa]00:00(asr)" in at_start_line

@@ -18,10 +18,24 @@ def ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _pcm16k_command(src: Path) -> list[str]:
+    return [ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(src),
+            "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]
+
+
 def extract_audio(src: Path, out: Path) -> None:
-    cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(src),
-           "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)]
-    subprocess.run(cmd, check=True)
+    subprocess.run([*_pcm16k_command(src), str(out)], check=True)
+
+
+def decode_audio(src: Path):
+    """Return mono 16 kHz samples as normalized float32 for ASR."""
+    import numpy as np
+
+    decoded = subprocess.run([*_pcm16k_command(src), "-f", "s16le", "pipe:1"],
+                             stdout=subprocess.PIPE, check=True)
+    samples = np.frombuffer(decoded.stdout, dtype="<i2").astype(np.float32)
+    samples /= np.float32(32768)
+    return samples
 
 
 def detect_scenes(v: Path):

@@ -426,6 +426,12 @@ def diff_report(video_ids=None) -> dict:
             "conflicts": len(conflicts), "cluster_coverage": info_gain}
 
 
+def _source_locator(evidence):
+    video_id = evidence["video_id"]
+    start_ms = evidence.get("start_ms")
+    return f"{video_id}（时间点未知）" if start_ms is None else f"{video_id}@{start_ms // 1000}s"
+
+
 @_managed("checklist")
 def checklist_report() -> Path:
     """v2: grouped by the DERIVED controlled stage; acceptance atoms get the
@@ -462,7 +468,7 @@ def checklist_report() -> Path:
                 cs = ";".join(f"{k}={v}" for k, v in cond.items()
                               if k not in ("authority_level", "_notes")) if cond else ""
                 ev = a["evidence_refs"][0] if a["evidence_refs"] else None
-                src = f"`{ev['video_id']}@{ev['start_ms'] // 1000}s`" if ev else ""
+                src = f"`{_source_locator(ev)}`" if ev else ""
                 nature_cn = {"cited_standard": "转述标准", "author_test": "实测"}.get(
                     a.get("evidence_nature"), a.get("evidence_nature") or "经验观点")
                 lines.append(f"- {mark} **{a['claim']}**"
@@ -477,7 +483,7 @@ def checklist_report() -> Path:
                 cs = ";".join(f"{k}={v}" for k, v in cond.items()
                               if k not in ("authority_level", "_notes")) if cond else ""
                 ev = a["evidence_refs"][0] if a["evidence_refs"] else None
-                src = f"_{ev['video_id']}@{ev['start_ms'] // 1000}s_" if ev else ""
+                src = f"_{_source_locator(ev)}_" if ev else ""
                 lines.append(f"- {mark} {a['claim']}"
                              + (f"(条件:{cs})" if cs else "")
                              + (f" [来源 {src}]" if src else ""))
@@ -509,7 +515,7 @@ def prices_report() -> Path:
             lines.append("|---|---|---|---|---|---|---|---|---|")
             for a, p in rows:
                 ev = a["evidence_refs"][0] if a["evidence_refs"] else None
-                src = f"{ev['video_id']}@{ev['start_ms'] // 1000}s" if ev else "-"
+                src = _source_locator(ev) if ev else "-"
                 kind = p.get("price_kind") or "**未注明口径**"
                 inc = ";".join(p.get("includes") or []) or "-"
                 lines.append(

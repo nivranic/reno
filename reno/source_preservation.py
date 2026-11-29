@@ -140,8 +140,9 @@ def _cell(value):
     return tag + len(raw).to_bytes(8, "big") + raw
 
 
-def _row_sha(table, columns, row, scanned):
-    result = hashlib.sha256(_encoded([FORMAT_VERSION, table, list(columns)]))
+def _row_sha(table, columns, row, scanned, *, row_seed=None):
+    result = (hashlib.sha256(_encoded([FORMAT_VERSION, table, list(columns)]))
+              if row_seed is None else row_seed.copy())
     for name in columns:
         chunk = _cell(row[name])
         scanned[1] += len(chunk)
@@ -258,9 +259,11 @@ def _sql_capture(con, *, profile, root_job_id, prospective_schema17=False):
     attempts_count = 0
     for table in ("budget_operation", "budget_attempt", *sorted(set(projections) - {"budget_operation", "budget_attempt"})):
         digest = hashlib.sha256(_encoded([FORMAT_VERSION, table, list(projections[table])]))
+        # Copy the row header before adding row digests to the table hash.
+        row_seed = digest.copy()
         count, initial_bytes = 0, scanned[1]
         for row in _rows(con, table, order, scanned, projections):
-            row_sha = _row_sha(table, projections[table], row, scanned)
+            row_sha = _row_sha(table, projections[table], row, scanned, row_seed=row_seed)
             digest.update(bytes.fromhex(row_sha))
             count += 1
             if table == "budget_operation":

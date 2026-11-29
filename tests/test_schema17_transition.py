@@ -7,6 +7,7 @@ service or provider is used. Released16 origin and paid facts stay original;
 same17 CHECK variants use their guarded/lossless migration implementation.
 """
 from contextlib import closing
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -185,6 +186,91 @@ def test_ordinary_migrate_db_cli_reaches_same_guarded_transition(tmp_path, monke
     assert snapshot(Path(result["backup_path"])) == before
     with closing(db.connect(path)) as connection:
         assert readmit2.detect(connection) == "admission2_dispose2"
+
+
+def test_released16_cli_migration_replays_personal_history_and_preserves_ready_attachment(tmp_path, monkeypatch, capsys):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from reno import config, personal_attachments, storage_admin
+    from tests.schema_fixtures import assert_released16_image
+    from tests.test_personal_projects import add_atom, envelope, personal_env
+    from tests.test_source_attachments import png, source, upload
+
+    # The personal fixture uses the configured roots. The Home recovery
+    # fixture uses different report and checkpoint roots for its explicit CLI.
+    with released16_scope(monkeypatch), closing(personal_env.__wrapped__(tmp_path, monkeypatch)) as fixture:
+        env = next(fixture)
+        profile = storage_admin.profile()
+        with closing(env["client"]) as client:
+            project_id = env["project"]["project_id"]
+            created = client.post(f"/api/projects/{project_id}/decision-cards", json=envelope({
+                "title": "保留装修决定", "evidence_refs": [add_atom()],
+            }))
+            assert created.status_code == 201, created.text
+            card_path = f"/api/decision-cards/{created.json()['card']['card_id']}"
+            historical_request = envelope({"decision_reason": "保留旧依据"}, base=1)
+            original = client.patch(card_path, json=historical_request)
+            assert original.status_code == 200, original.text
+            payload = png()
+            uploaded = upload(env, source(env), payload)
+            assert uploaded.status_code == 201, uploaded.text
+            attachment = uploaded.json()["attachment"]
+            assert attachment["state"] == "ready"
+            attachment_path = f"/api/attachments/{attachment['attachment_id']}/file"
+            downloaded = client.get(attachment_path)
+            assert downloaded.status_code == 200 and downloaded.content == payload
+        assert_released16_image(profile.database)
+        with closing(db.connect(profile.database)) as connection:
+            manifest = personal_attachments.attachment_manifest(connection)
+        before = snapshot(profile.database)
+
+    assert_current17_runtime()
+    assert before[2] == "16"
+    for table in ("knowledge_atom", "evidence_ref", "personal_revision", "mutation_receipt", "source_attachment"):
+        assert before[0][table]
+    expected_sha = hashlib.sha256(payload).hexdigest()
+    entry, = manifest
+    assert entry["complete"] and entry["sha256"] == attachment["sha256"] == expected_sha
+    assert entry["byte_size"] == len(payload)
+    args = ["migrate-db", "--db", str(profile.database), "--media", str(profile.media),
+            "--reports", str(profile.reports), "--checkpoints", str(profile.checkpoints)]
+    assert cli.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["changed"] and result["schema_version"] == 17
+    assert snapshot(Path(result["backup_path"])) == before
+    migration_manifest = json.loads(Path(result["manifest_path"]).read_text(encoding="utf-8"))
+    assert migration_manifest["attachment_files_copied"] is False
+    matching_entry, = (item for item in migration_manifest["attachments"]
+                       if item["storage_key"] == entry["storage_key"])
+    assert matching_entry == {
+        "storage_key": entry["storage_key"], "byte_size": len(payload), "sha256": expected_sha,
+    }
+    after = snapshot(profile.database)
+    assert after[2] == "17"
+    assert {name: after[0][name] for name in before[0]} == before[0]
+
+    assert cli.main(args) == 0
+    repeated = json.loads(capsys.readouterr().out)
+    assert repeated == {"schema_version": 17, "changed": False, "backup_path": None, "manifest_path": None}
+    assert snapshot(profile.database) == after
+
+    # Roll back the feature flags while keeping the migrated schema and data.
+    config.set_local({"personal_features_enabled": False, "field_checks_enabled": False})
+    with TestClient(create_app()) as client:
+        assert client.patch(card_path, json=historical_request).status_code == 403
+        assert client.get(attachment_path).status_code == 403
+    assert snapshot(profile.database) == after
+    config.set_local({"personal_features_enabled": True, "field_checks_enabled": True})
+    with TestClient(create_app()) as client:
+        replay = client.patch(card_path, json=historical_request)
+        assert replay.status_code == original.status_code and replay.json() == original.json()
+        downloaded = client.get(attachment_path)
+        assert downloaded.status_code == 200 and downloaded.content == payload
+    assert snapshot(profile.database) == after
+    with closing(db.connect(profile.database)) as connection:
+        assert personal_attachments.attachment_manifest(connection) == manifest
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 def minimal_older(tmp_path, version):

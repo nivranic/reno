@@ -26,6 +26,30 @@ describe("ComparePage (MSW-backed)", () => {
     expect(screen.getAllByText(/当前结果未覆盖的维度/).length).toBe(2);
   });
 
+  it("separates untimed and zero-time links from restored rows without a source", async () => {
+    const fixture = makeCompare();
+    const atoms = fixture.sides[0].groups[0].atoms;
+    atoms.push({ ...atoms[0], id: "legacy-no-source", claim: "旧版无来源结果", video: null, video_title: "", ms: 0 });
+    Object.assign(atoms[0], { claim: "公开页面对比依据", video: "BVuntimed", ms: null });
+    Object.assign(fixture.sides[1].groups[0].atoms[0], { claim: "片头对比依据", video: "BVzero", ms: 0 });
+    server.use(http.get("/api/compare", () => Response.json(fixture)));
+    const mounted = renderWithApp(<ComparePage />);
+    await userEvent.setup().type(screen.getByLabelText("对比对象"), "瓷砖 地板{Enter}");
+
+    const untimed = (await screen.findByText("公开页面对比依据")).closest("a");
+    expect(untimed).toHaveAttribute("href", "/videos/BVuntimed");
+    expect(untimed).toHaveTextContent("时间未知");
+    const start = screen.getByText("片头对比依据").closest("a");
+    expect(start).toHaveAttribute("href", "/videos/BVzero?t=0");
+    expect(start).toHaveTextContent("00:00.0");
+    mounted.unmount();
+    renderWithApp(<ComparePage />);
+    const withoutSource = screen.getByText("旧版无来源结果");
+    expect(withoutSource.closest("a")).toBeNull();
+    expect(withoutSource.closest("li")).toHaveTextContent("无来源");
+    expect(withoutSource.closest("li")).not.toHaveTextContent(/00:00\.0|时间未知/);
+  });
+
   it("keeps the submit disabled until two items are present", () => {
     renderWithApp(<ComparePage />);
     const btn = screen.getByRole("button", { name: "对比" });

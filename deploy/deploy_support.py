@@ -6,12 +6,16 @@ appear in argv, exception tracebacks or command output.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
+import gzip
+import hashlib
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -22,6 +26,8 @@ import urllib.error
 import urllib.request
 
 MARKER = "# managed by reno-deploy v1"
+ARCHIVE_MAX_ENTRIES = 100_000
+ARCHIVE_MAX_CONTENT_BYTES = 64 * 1024**3
 
 
 def domain_name(value):
@@ -171,20 +177,415 @@ def merge_config(path, role, *, tls=False):
     return role
 
 
-def extract_archive(archive, *, kind, destination, data_dir=None):
+def _archive_pathname(value):
+    raw = value.replace("\\", "/")
+    if raw.startswith("/") or any(part == ".." or ":" in part for part in raw.split("/")):
+        raise ValueError("Archive contains an unsafe pathname")
+    return "/".join(part for part in raw.split("/") if part not in ("", "."))
+
+
+def _dist_entries(source):
+    pending = [source]
+    entries = []
+    content_bytes = 0
+    while pending:
+        path = pending.pop()
+        info = path.lstat()
+        directory = stat.S_ISDIR(info.st_mode)
+        if (not (directory or stat.S_ISREG(info.st_mode))
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Frontend output contains a link or special file")
+        name = (Path("dist") / path.relative_to(source)).as_posix()
+        if _archive_pathname(name) != name:
+            raise ValueError("Frontend output contains an unsafe pathname")
+        entries.append((name, path, info))
+        if directory:
+            pending.extend(path.iterdir())
+        else:
+            content_bytes += info.st_size
+        if len(entries) + len(pending) > ARCHIVE_MAX_ENTRIES or content_bytes > ARCHIVE_MAX_CONTENT_BYTES:
+            raise ValueError("Archive exceeds deployment limits")
+    if not any(name == "dist/index.html" and stat.S_ISREG(info.st_mode) for name, _, info in entries):
+        raise ValueError("Frontend output needs a regular index.html")
+    return sorted(entries, key=lambda entry: entry[0])
+
+
+def pack_dist(source, archive):
+    """Publish a deterministic dist archive and return its SHA-256."""
+    source = Path(source)
+    archive = _plain_file(archive)
+    archive = archive.parent.resolve(strict=True) / archive.name
+    if archive.is_relative_to(source.resolve(strict=True)):
+        raise ValueError("Frontend archive must be outside the input directory")
+    entries = _dist_entries(source)
+    read_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+    fd, temporary = tempfile.mkstemp(prefix=".reno-pack-dist-", dir=archive.parent)
+    try:
+        with os.fdopen(fd, "w+b") as output:
+            with gzip.GzipFile(filename="", fileobj=output, mode="wb", mtime=0, compresslevel=9) as compressed:
+                with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                    for name, path, info in entries:
+                        member = tarfile.TarInfo(name)
+                        if stat.S_ISDIR(info.st_mode):
+                            member.type = tarfile.DIRTYPE
+                            member.mode = 0o755
+                            tar.addfile(member)
+                        else:
+                            member.mode = 0o644
+                            member.size = info.st_size
+                            with os.fdopen(os.open(path, read_flags), "rb") as stream:
+                                before = os.fstat(stream.fileno())
+                                if (not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before)
+                                        or (info.st_size, info.st_mtime_ns) != (before.st_size, before.st_mtime_ns)):
+                                    raise ValueError("Frontend output changed during packaging")
+                                tar.addfile(member, stream)
+                                after = os.fstat(stream.fileno())
+                                if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                                    raise ValueError("Frontend output changed during packaging")
+            output.flush()
+            os.fsync(output.fileno())
+            output.seek(0)
+            digest = hashlib.file_digest(output, "sha256").hexdigest()
+        _plain_file(archive)
+        os.replace(temporary, archive)
+        return digest
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+class ArchiveDigestError(ValueError):
+    """A checksum failure safe to report without exposing archive details."""
+
+
+def verify_dist(archive, expected_sha256, *, snapshot=None):
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256):
+        raise ArchiveDigestError("Invalid SHA-256 digest: expected 64 hexadecimal characters.")
+    digest = hashlib.sha256()
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(archive, flags), "rb", buffering=0) as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ArchiveDigestError("Frontend archive must be a regular file.")
+        remaining = info.st_size
+        while remaining:
+            chunk = stream.read(min(remaining, 1024 * 1024))
+            if not chunk:
+                raise ArchiveDigestError("Frontend archive shrank during SHA-256 verification.")
+            remaining -= len(chunk)
+            digest.update(chunk)
+            if snapshot is not None:
+                snapshot.write(chunk)
+        if stream.read(1):
+            raise ArchiveDigestError("Frontend archive grew during SHA-256 verification.")
+    if digest.hexdigest() != expected_sha256.lower():
+        raise ArchiveDigestError("Frontend archive SHA-256 mismatch.")
+
+
+class PythonLockError(ValueError):
+    """A lock failure safe to report without exposing inputs or pip output."""
+
+
+_LOCK_TEXT_LIMIT = 4 * 1024 * 1024
+_LOCK_VERSION = r"[0-9][A-Za-z0-9_.+!]*"
+_LOCK_DIGEST = r"[0-9a-f]{64}"
+_LOCK_PIP_FLAGS = ("--isolated", "--disable-pip-version-check", "--no-cache-dir", "--no-input")
+_LOCK_RUNTIME = r"""
+import ensurepip, json, platform, sqlite3, sys, sysconfig
+from pathlib import Path
+
+assert sys.platform == 'linux' and sys.implementation.name == 'cpython' and sys.version_info >= (3, 11)
+source = sqlite3.connect(':memory:')
+source.execute('CREATE TABLE deploy_probe(value)')
+source.execute('INSERT INTO deploy_probe VALUES (1)')
+source.commit()
+source.deserialize(source.serialize())
+assert source.execute('SELECT value FROM deploy_probe').fetchone() == (1,)
+print(json.dumps(dict(version=platform.python_version(), platform=sysconfig.get_platform(),
+                      pip_version=ensurepip.version(), bundled=str(Path(ensurepip.__file__).with_name('_bundled')))))
+"""
+_LOCK_RESOLUTION = r"""
+import json, sys
+
+sys.path.insert(0, sys.argv[1])
+from pip._vendor.packaging.requirements import Requirement
+from pip._vendor.packaging.tags import sys_tags
+from pip._vendor.packaging.utils import canonicalize_name, parse_wheel_filename
+
+lock, requirements = json.load(sys.stdin)
+supported_tags = set(sys_tags())
+for name, wheel in lock['wheels'].items():
+    found_name, version, _, tags = parse_wheel_filename(wheel['filename'])
+    assert name == found_name and wheel['version'] == str(version) and not supported_tags.isdisjoint(tags)
+for line in requirements.splitlines():
+    line = line.strip()
+    if not line or line.startswith('#'):
+        continue
+    requirement = Requirement(line.split(' #', 1)[0])
+    if requirement.marker is None or requirement.marker.evaluate():
+        assert not requirement.url and not requirement.extras
+        version = lock['wheels'][canonicalize_name(requirement.name)]['version']
+        assert requirement.specifier.contains(version, prereleases=True)
+"""
+_LOCK_BOOTSTRAP = r"""
+import runpy, sys
+
+sys.path.insert(0, sys.argv.pop(1))
+runpy.run_module('pip', run_name='__main__')
+"""
+_LOCK_INSTALLED = r"""
+import json, sys
+from importlib.metadata import distributions
+from pip._vendor.packaging.requirements import Requirement
+from pip._vendor.packaging.utils import canonicalize_name
+
+expected = json.load(sys.stdin)
+actual = {}
+for package in distributions():
+    name = canonicalize_name(package.metadata['Name'])
+    assert name not in actual
+    assert all(not Requirement(requirement).url for requirement in package.requires or ())
+    actual[name] = package.version
+assert actual == expected
+"""
+
+
+def _locked_input(path):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    stream = os.fdopen(os.open(path, flags), "rb")
+    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        stream.close()
+        raise PythonLockError("Offline Python inputs must be regular files.")
+    return stream
+
+
+def _read_locked_text(stream):
+    content = stream.read(_LOCK_TEXT_LIMIT + 1)
+    if len(content) > _LOCK_TEXT_LIMIT:
+        raise PythonLockError("Offline Python lock or requirements exceeds the size limit.")
+    return content
+
+
+def _locked_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise PythonLockError("Offline Python lock contains duplicate fields.")
+    return result
+
+
+def _read_python_lock(path, digest):
+    if sys.platform != "linux":
+        raise PythonLockError("Offline Python deployment requires Linux.")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        raise PythonLockError("Invalid offline Python lock SHA-256.")
+    with _locked_input(path) as stream:
+        content = _read_locked_text(stream)
+    if hashlib.sha256(content).hexdigest() != digest.lower():
+        raise PythonLockError("Offline Python lock SHA-256 mismatch.")
+    lock = json.loads(content, object_pairs_hook=_locked_object)
+    malformed = PythonLockError("Offline Python lock format is invalid.")
+    if (type(lock) is not dict or lock.keys() != {"schema", "requirements_sha256", "python", "wheels"}
+            or type(lock["schema"]) is not int or lock["schema"] != 1):
+        raise malformed
+    runtime = lock["python"]
+    if (type(runtime) is not dict or runtime.keys() != {"version", "platform", "pip_version", "pip_sha256"}
+            or not re.fullmatch(r"3\.[0-9]+\.[0-9]+", runtime["version"])
+            or not re.fullmatch(r"linux-[a-z0-9_]+", runtime["platform"])
+            or not re.fullmatch(_LOCK_VERSION, runtime["pip_version"])
+            or not re.fullmatch(_LOCK_DIGEST, runtime["pip_sha256"])
+            or not re.fullmatch(_LOCK_DIGEST, lock["requirements_sha256"])):
+        raise malformed
+    wheels = lock["wheels"]
+    if type(wheels) is not dict or not wheels or "pip" in wheels:
+        raise malformed
+    for name, wheel in wheels.items():
+        if (not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)
+                or type(wheel) is not dict or wheel.keys() != {"filename", "version", "sha256"}
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+!-]*\.whl", wheel["filename"])
+                or not re.fullmatch(_LOCK_VERSION, wheel["version"])
+                or not re.fullmatch(_LOCK_DIGEST, wheel["sha256"])):
+            raise malformed
+    return lock
+
+
+def _verify_locked_wheel(path, digest, snapshot=None):
+    checksum = hashlib.sha256()
+    try:
+        with ExitStack() as resources:
+            source = resources.enter_context(_locked_input(path))
+            output = resources.enter_context(snapshot.open("xb")) if snapshot is not None else None
+            remaining = os.fstat(source.fileno()).st_size
+            while remaining:
+                chunk = source.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    raise PythonLockError("Offline Python wheel changed during verification.")
+                remaining -= len(chunk)
+                checksum.update(chunk)
+                if output is not None:
+                    output.write(chunk)
+            if source.read(1):
+                raise PythonLockError("Offline Python wheel changed during verification.")
+    except OSError:
+        raise PythonLockError("Offline Python wheel is unavailable or could not be copied.") from None
+    if checksum.hexdigest() != digest:
+        raise PythonLockError("Offline Python wheel SHA-256 mismatch.")
+
+
+def _locked_python(python, *args, data=b"", error):
+    result = subprocess.run([str(python), "-I", *map(str, args)], input=data, capture_output=True,
+                            env={"PATH": os.defpath, "PIP_CONFIG_FILE": os.devnull}, cwd="/", umask=0o022)
+    if result.returncode:
+        raise PythonLockError(error)
+    return result.stdout
+
+
+def _prepare_python_wheels(lock, python, wheelhouse, stage, *, requirements=None):
+    expected = lock["python"]
+    runtime = json.loads(_locked_python(python, "-c", _LOCK_RUNTIME,
+                                       error="Offline Python interpreter or SQLite runtime probe failed."))
+    if any(runtime[name] != expected[name] for name in ("version", "platform", "pip_version")):
+        raise PythonLockError("Offline Python interpreter does not match the locked runtime.")
+    pip_filename = f"pip-{expected['pip_version']}-py3-none-any.whl"
+    pip_wheel = stage / pip_filename
+    _verify_locked_wheel(Path(runtime["bundled"]) / pip_filename, expected["pip_sha256"], pip_wheel)
+    wheelhouse = Path(wheelhouse)
+    if wheelhouse.is_symlink() or not wheelhouse.is_dir():
+        raise PythonLockError("Offline Python wheelhouse must be a directory.")
+    _locked_python(python, "-c", _LOCK_RESOLUTION, pip_wheel,
+                   data=json.dumps([lock, requirements or ""]).encode(),
+                   error="Offline Python wheel tags or active requirements do not match the lock.")
+    for wheel in lock["wheels"].values():
+        filename = wheel["filename"]
+        _verify_locked_wheel(wheelhouse / filename, wheel["sha256"], stage / filename if requirements is not None else None)
+    return pip_wheel
+
+
+def _locked_venv_root(path, managed):
+    root = safe_root(path)
+    others = [safe_root(value) for value in managed]
+    if any(root == other or root in other.parents or other in root.parents for other in others):
+        raise PythonLockError("Offline Python environment directory overlaps a managed deployment path.")
+    for parent in root.parents:
+        info = parent.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0, os.geteuid()}
+                or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)):
+            raise PythonLockError("Offline Python environment needs a parent directory protected from other writers.")
+    # The service user must be able to traverse this directory. During installation
+    # the new environment itself remains private even with a public parent.
+    try:
+        root.mkdir(mode=0o755)
+    except FileExistsError:
+        created = False
+    else:
+        created = True
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(descriptor)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise PythonLockError("Offline Python environment directory must be owned by the deploying user and protected from other writers.")
+        if created:
+            os.fchmod(descriptor, 0o755)
+        elif not info.st_mode & stat.S_IXOTH:
+            raise PythonLockError("Offline Python environment directory must be traversable by the service user.")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return root, descriptor
+
+
+def _install_locked_venv(lock, python, pip_wheel, root, managed):
+    stage = pip_wheel.parent
+    pinned = stage / "locked-requirements.txt"
+    pip_version = lock["python"]["pip_version"]
+    packages = {name: wheel["version"] for name, wheel in lock["wheels"].items()}
+    digests = {name: wheel["sha256"] for name, wheel in lock["wheels"].items()}
+    packages["pip"] = pip_version
+    digests["pip"] = lock["python"]["pip_sha256"]
+    pinned.write_text("".join(f"{name}=={version} --hash=sha256:{digests[name]}\n"
+                              for name, version in sorted(packages.items())), encoding="ascii")
+    root, root_fd = _locked_venv_root(root, managed)
+    try:
+        candidate = Path(tempfile.mkdtemp(prefix="python-", dir=root))
+        identity = candidate.lstat()
+        interpreter = candidate / "bin/python"
+        try:
+            _locked_python(python, "-m", "venv", "--without-pip", candidate,
+                           error="Offline Python environment creation failed.")
+            _locked_python(interpreter, "-c", _LOCK_BOOTSTRAP, pip_wheel, *_LOCK_PIP_FLAGS, "install",
+                           "--no-index", "--find-links", stage, "--only-binary=:all:", "--no-deps",
+                           "--require-hashes", "-r", pinned, error="Offline Python wheel installation failed.")
+            _locked_python(interpreter, "-m", "pip", *_LOCK_PIP_FLAGS, "check",
+                           error="Offline Python installed dependencies failed pip check.")
+            _locked_python(interpreter, "-c", _LOCK_INSTALLED, data=json.dumps(packages).encode(),
+                           error="Offline Python installed package inventory does not match the lock.")
+            fd = os.open(candidate.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+            try:
+                if not os.path.samestat(identity, os.fstat(fd)) or not os.path.samestat(identity, candidate.lstat()):
+                    raise PythonLockError("Offline Python environment directory changed during installation.")
+                os.fchmod(fd, 0o755)
+            finally:
+                os.close(fd)
+        except BaseException:
+            try:
+                current = os.stat(candidate.name, dir_fd=root_fd, follow_symlinks=False)
+                if os.path.samestat(identity, current):
+                    shutil.rmtree(candidate.name, dir_fd=root_fd)
+                else:
+                    print("Offline Python environment changed; cleanup left its replacement in place.", file=sys.stderr)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                print("Offline Python environment cleanup failed; inspect the deployment directory locally.", file=sys.stderr)
+            raise
+    finally:
+        os.close(root_fd)
+    return interpreter
+
+
+def prepare_locked_python(args):
+    lock = _read_python_lock(args.lock, args.sha256)
+    requested = Path(args.python)
+    if not requested.is_absolute():
+        raise PythonLockError("Offline Python interpreter needs an absolute path.")
+    python = requested.resolve(strict=True)
+    if not python.is_file():
+        raise PythonLockError("Offline Python interpreter must be a regular file.")
+    requirements = None
+    if args.command == "install-python-lock":
+        with ExitStack() as resources:
+            stream = sys.stdin.buffer if args.requirements == "-" else resources.enter_context(_locked_input(args.requirements))
+            content = _read_locked_text(stream)
+        if hashlib.sha256(content).hexdigest() != lock["requirements_sha256"]:
+            raise PythonLockError("Offline Python requirements SHA-256 mismatch.")
+        requirements = content.decode("utf-8")
+    with tempfile.TemporaryDirectory(prefix="reno-python-lock-", dir="/tmp") as directory:
+        pip_wheel = _prepare_python_wheels(lock, python, args.wheelhouse, Path(directory), requirements=requirements)
+        if requirements is not None:
+            return _install_locked_venv(lock, python, pip_wheel, args.venv_root, args.managed)
+    return None
+
+
+def extract_archive(archive, *, kind, destination, data_dir=None, expected_sha256=None):
     """Extract only approved regular files; archive links/devices never run as root."""
     destination = safe_root(destination)
     data_dir = safe_root(data_dir) if data_dir else None
-    with tarfile.open(archive, "r:gz") as tar:
+    with ExitStack() as resources:
+        if expected_sha256 is None:
+            tar = resources.enter_context(tarfile.open(archive, "r:gz"))
+        else:
+            if kind != "dist":
+                raise ArchiveDigestError("SHA-256 verification is only supported for frontend archives.")
+            # The input may be replaced or edited after hashing. Read only the verified private copy.
+            snapshot = resources.enter_context(tempfile.TemporaryFile())
+            verify_dist(archive, expected_sha256, snapshot=snapshot)
+            snapshot.seek(0)
+            tar = resources.enter_context(tarfile.open(fileobj=snapshot, mode="r:gz"))
         members = tar.getmembers()
-        if len(members) > 100_000 or sum(max(m.size, 0) for m in members) > 64 * 1024**3:
+        if len(members) > ARCHIVE_MAX_ENTRIES or sum(max(m.size, 0) for m in members) > ARCHIVE_MAX_CONTENT_BYTES:
             raise ValueError("Archive exceeds deployment limits")
         files = {}
         for member in members:
-            raw = member.name.replace("\\", "/")
-            if raw.startswith("/") or any(p in {".."} or ":" in p for p in raw.split("/")):
-                raise ValueError("Archive contains an unsafe pathname")
-            name = "/".join(p for p in raw.split("/") if p not in ("", "."))
+            name = _archive_pathname(member.name)
             if not name:
                 continue
             if member.isdir():
@@ -287,23 +688,58 @@ def check_sites(text, domain, managed):
                 raise ValueError("Domain is already configured by another nginx site")
 
 
-def health_check(config_path, port, *, attempts=30):
+def _health_addresses(host, port):
+    addresses = []
+    for family, _, _, _, endpoint in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        ip = ipaddress.ip_address(endpoint[0])
+        if ip.is_unspecified:
+            addresses.append("[::1]" if ip.version == 6 else "127.0.0.1")
+            continue
+
+        mapped = ip.ipv4_mapped if ip.version == 6 else None
+        if not (ip.is_loopback or (mapped is not None and mapped.is_loopback)):
+            # Route a datagram socket without sending data. A remote hostname
+            # must never receive the token, including when nonlocal binds are allowed.
+            try:
+                with socket.socket(family, socket.SOCK_DGRAM) as probe:
+                    probe.connect(endpoint)
+                    if ipaddress.ip_address(probe.getsockname()[0]) != ip:
+                        continue
+            except OSError:
+                continue
+
+        if ip.version == 6:
+            scope = f"%25{endpoint[3]}" if endpoint[3] else ""
+            addresses.append(f"[{ip}{scope}]")
+        else:
+            addresses.append(str(ip))
+    return tuple(dict.fromkeys(addresses))
+
+
+def health_check(config_path, port, *, host="127.0.0.1", attempts=30):
     token = read_config(config_path).get("auth_token", "")
     if not isinstance(token, str) or any(ord(c) < 33 or ord(c) > 126 for c in token):
         raise ValueError("Effective API credential is invalid")
+    port = port_number(port)
+    addresses = _health_addresses(host, port)
+    if not addresses:
+        raise ValueError("Application health check has no local address")
+
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    request = urllib.request.Request(f"http://127.0.0.1:{port_number(port)}/api/videos",
-                                     headers={"X-Reno-Token": token} if token else {})
+    headers = {"X-Reno-Token": token} if token else {}
+    requests = [urllib.request.Request(f"http://{address}:{port}/api/videos", headers=headers)
+                for address in addresses]
     for index in range(attempts):
-        try:
-            with opener.open(request, timeout=2) as response:
-                if response.status == 200:
-                    return
-        except (OSError, urllib.error.URLError):
-            pass
+        for request in requests:
+            try:
+                with opener.open(request, timeout=2) as response:
+                    if response.status == 200:
+                        return
+            except (OSError, urllib.error.URLError):
+                pass
         if index + 1 < attempts:
             time.sleep(1)
     raise ValueError("Application health check failed; inspect the service locally")
@@ -326,6 +762,7 @@ def main():
     health = commands.add_parser("health")
     health.add_argument("path")
     health.add_argument("--port", required=True)
+    health.add_argument("--host", default="127.0.0.1")
     domain = commands.add_parser("validate-domain")
     domain.add_argument("value")
     roots = commands.add_parser("validate-root")
@@ -337,6 +774,23 @@ def main():
     archive.add_argument("--kind", choices=("dist", "data"), required=True)
     archive.add_argument("--destination", required=True)
     archive.add_argument("--data-dir")
+    archive.add_argument("--sha256", help="expected SHA-256 for a frontend archive")
+    verify = commands.add_parser("verify-dist", help="verify a frontend archive SHA-256 without extracting")
+    verify.add_argument("archive")
+    verify.add_argument("--sha256", required=True)
+    pack = commands.add_parser("pack-dist", help="create a reproducible archive from a built frontend dist directory")
+    pack.add_argument("source", help="built dist directory")
+    pack.add_argument("archive", help="output tar.gz archive with an existing parent directory")
+    verify_python = commands.add_parser("verify-python-lock", help="verify an offline Python lock and local wheels")
+    install_python = commands.add_parser("install-python-lock", help="install an offline Python lock in a fresh environment")
+    for command in (verify_python, install_python):
+        command.add_argument("lock")
+        command.add_argument("--sha256", required=True)
+        command.add_argument("--python", required=True)
+        command.add_argument("--wheelhouse", required=True)
+    install_python.add_argument("--requirements", required=True)
+    install_python.add_argument("--venv-root", required=True)
+    install_python.add_argument("--managed", required=True, nargs="+")
     sites = commands.add_parser("check-sites")
     sites.add_argument("--domain", required=True)
     sites.add_argument("--managed", nargs="+", required=True)
@@ -350,7 +804,7 @@ def main():
         elif args.command == "merge-config":
             print(merge_config(args.path, args.role, tls=args.tls))
         elif args.command == "health":
-            health_check(args.path, args.port)
+            health_check(args.path, args.port, host=args.host)
         elif args.command == "validate-domain":
             domain_name(args.value)
         elif args.command == "validate-root":
@@ -359,7 +813,16 @@ def main():
         elif args.command == "dns-addresses":
             print("\n".join(dns_addresses(args.domain)))
         elif args.command == "extract":
-            extract_archive(args.archive, kind=args.kind, destination=args.destination, data_dir=args.data_dir)
+            extract_archive(args.archive, kind=args.kind, destination=args.destination, data_dir=args.data_dir,
+                            expected_sha256=args.sha256)
+        elif args.command == "verify-dist":
+            verify_dist(args.archive, args.sha256)
+        elif args.command == "pack-dist":
+            print(pack_dist(args.source, args.archive))
+        elif args.command in ("verify-python-lock", "install-python-lock"):
+            interpreter = prepare_locked_python(args)
+            if interpreter is not None:
+                print(interpreter)
         elif args.command == "check-sites":
             domain_name(args.domain)
             check_sites(sys.stdin.read(8 * 1024 * 1024), args.domain, args.managed)
@@ -368,6 +831,9 @@ def main():
             if role not in ("cloud", "home", "all"):
                 raise ValueError("Node role is invalid")
             print(role)
+    except (ArchiveDigestError, PythonLockError) as error:
+        print(error, file=sys.stderr)
+        return 1
     except (OSError, ValueError, TypeError, tarfile.TarError, subprocess.SubprocessError):
         print("Deployment validation failed; check configuration, paths and service health locally.", file=sys.stderr)
         return 1

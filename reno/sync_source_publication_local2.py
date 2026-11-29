@@ -109,8 +109,10 @@ def validate_record2(kind, value, activation):
     return deepcopy(value)
 
 
-def record_relations2(entries, *, check=None):
+def record_relations2(entries, *, check=None, record_digest=None):
     check = check or (lambda: None)
+    if record_digest is None:
+        record_digest = permanent.digest
     selected = {}
     for item in entries["publications"].values():
         check()
@@ -122,18 +124,18 @@ def record_relations2(entries, *, check=None):
         if record["format_version"] != 2:
             continue
         basis, before = record["creation_basis"], record["expected_before"]
-        origin = permanent._resolve_record(entries, basis["origin_ref"])
+        origin = permanent._resolve_record(entries, basis["origin_ref"], record_digest=record_digest)
         _same(origin["core_sha256"], key)
         _same(basis["claim"]["item_id"], origin["core"]["item_id"])
         for ref in before["source_authority"].values():
             if type(ref) is dict and "record_kind" in ref:
-                _same(permanent._resolve_record(entries, ref)["core_sha256"], key)
+                _same(permanent._resolve_record(entries, ref, record_digest=record_digest)["core_sha256"], key)
         if before["admission_ref"] is not None:
             ref = before["admission_ref"]
             actual = entries["receipts"].get(ref["admission_id"])
             if actual is None or actual["state"] != "committed":
                 _fail("ADMISSION_REQUIRED")
-            _same(permanent.digest(actual["record"]), ref["record_sha256"])
+            _same(record_digest(actual["record"]), ref["record_sha256"])
             result = actual["record"]["result"]
             _same({name: result[name] for name in ("admission_id", "core_sha256", "request_sha256", "admission_sha256")},
                   {name: ref[name] for name in ("admission_id", "core_sha256", "request_sha256", "admission_sha256")})

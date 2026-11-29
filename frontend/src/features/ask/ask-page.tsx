@@ -20,6 +20,7 @@ import { NatureBadge } from "@/components/shared/knowledge-tags";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import { videoEvidencePath } from "@/lib/time";
 import { RelationNotices } from "@/components/shared/derivation-notice";
 
 const SUGGESTIONS = [
@@ -55,7 +56,9 @@ function RefChips({ refs, cited, expanded, onExpand }: { refs: AskRef[]; cited: 
         <span className="truncate" title={`${fullTitle}：${r.claim}`}>
           {fullTitle}
         </span>
-        <span className="font-mono text-[10.5px] text-muted">{fmtTs(r.ms)}</span>
+        {(r.video || r.ms != null) && (
+          <span className="font-mono text-[10.5px] text-muted">{r.ms == null ? "时间未知" : fmtTs(r.ms)}</span>
+        )}
       </>
     );
     const cls =
@@ -63,7 +66,7 @@ function RefChips({ refs, cited, expanded, onExpand }: { refs: AskRef[]; cited: 
     // refs without a video render as a static chip, not a dead "#" link
     // that stays keyboard-focusable (pointer-events-none only blocks mouse)
     return linkable && r.video ? (
-      <EvidenceLink key={r.n} to={`/videos/${encodeURIComponent(r.video)}?t=${r.ms}`} className={cls}>
+      <EvidenceLink key={r.n} to={videoEvidencePath(r.video, r.ms)} className={cls}>
         {inner}
       </EvidenceLink>
     ) : (

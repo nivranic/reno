@@ -910,7 +910,7 @@ class CompletedRestoreCapture17:
             _fail("WRITER_PERMIT_REQUIRED")
 
     def _advance_creation(self, producer):
-        """Renew this original capture for only its exact active append owner."""
+        """Renew and fully verify this capture for its exact active append owner."""
         if budget_writer.in_write_window():
             _fail("READ_WINDOW_REQUIRED")
         self._check()
@@ -1001,6 +1001,16 @@ def capture_completed_locked(*, profile, store, operation_id, expected_result_sh
     The initial genuine readonly witness closes before the sealed capture is
     yielded; its own independent pins survive across later SQL windows.
     """
+    with _own_completed_capture_locked(profile=profile, store=store, operation_id=operation_id,
+            expected_result_sha256=expected_result_sha256) as captured:
+        captured.verify_source()
+        yield captured
+        captured.verify_source()
+
+
+@contextmanager
+def _own_completed_capture_locked(*, profile, store, operation_id, expected_result_sha256):
+    """Hold the original resources while a public factory validates its view."""
     if budget_writer.in_write_window():
         _fail("READ_WINDOW_REQUIRED")
     profile = lifecycle._profile(profile)
@@ -1074,9 +1084,7 @@ def capture_completed_locked(*, profile, store, operation_id, expected_result_sh
                     selected=selected, documents=documents, schema_sha=schema_sha)
         token = _CURRENT.set((*_CURRENT.get(), captured))
         try:
-            captured.verify_source()
             yield captured
-            captured.verify_source()
         finally:
             captured._active = False
             _CURRENT.reset(token)
@@ -1185,7 +1193,7 @@ def capture_historical_prefix_locked(*, profile, store, operation_id, expected_r
             (version["library_id"], version["library_epoch"])).fetchall()
     if len(rows) != 1:
         _fail("CHAIN_INCOMPLETE")
-    with capture_completed_locked(profile=profile, store=store, operation_id=rows[0][0],
+    with _own_completed_capture_locked(profile=profile, store=store, operation_id=rows[0][0],
             expected_result_sha256=rows[0][1]) as current:
         found = [(index, row) for index, (row, parsed) in enumerate(current._records)
             if row["operation_id"] == operation_id]

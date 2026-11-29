@@ -1,12 +1,15 @@
 """Personal decisions: single-primary gates, CAS, idempotency and durable sources."""
 import concurrent.futures
+from contextlib import closing
+import io
 import json
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from reno import config, db, evidence_identity as identity, personal, personal_schema
+from reno import checklists, config, db, evidence_identity as identity, personal, personal_attachments, personal_schema
 
 
 def envelope(changes, *, base=None, epoch=1, op=None):
@@ -75,20 +78,71 @@ def test_default_project_seed_is_idempotent_and_reads_do_not_create(personal_env
 @pytest.mark.parametrize("mode,code", [("disabled", "CAPABILITY_DISABLED"), ("cloud", "PERSONAL_CLOUD_READ_ONLY"), ("replica", "READ_ONLY_REPLICA")])
 def test_each_personal_write_gate_is_server_side(personal_env, mode, code):
     project_id = personal_env["project"]["project_id"]
+    client = personal_env["client"]
+    initial_capabilities = client.get("/api/capabilities").json()
+    write_flags = ("personal_write", "personal_upload", "field_checks_write")
+    assert all(initial_capabilities[flag] for flag in write_flags)
+    epoch = initial_capabilities["primary_epoch"]
+
+    card = create(personal_env)
+    source = personal.create_source(project_id, envelope({"title": "人工照片来源", "source_type": "site_photo"}))[0]["source"]
+    checklist_changes = {"title": "现场清单", "items": [{
+        "title": "记录施工现场", "method_text": "目视并记录", "basis_kind": "observation_only",
+        "criteria_state": "needs_verification",
+    }]}
+    checklist = checklists.create(project_id, envelope(checklist_changes))[0]["checklist"]
+    item = checklist["items"][0]
+
+    def stored_rows():
+        with closing(db.connect()) as con:
+            return {
+                table: [tuple(row) for row in con.execute(f"SELECT * FROM {table} ORDER BY rowid")]
+                for table in personal_schema.TABLES
+            }
+
+    before = stored_rows()
+    attachment_root = personal_attachments.root_path()
+    assert not attachment_root.exists()
     if mode == "disabled":
         config.set_local({"personal_features_enabled": False})
     elif mode == "cloud":
         config.set_local({"node_role": "cloud"})
     else:
         (config.DATA / "node-identity.json").write_text(json.dumps({"instance_id": str(uuid.uuid4())}), encoding="utf-8")
-    paths = [("PATCH", f"/api/projects/{project_id}", {"name": "changed"}),
-             ("POST", f"/api/projects/{project_id}/decision-cards", {"title": "decision"}),
-             ("POST", f"/api/projects/{project_id}/sources", {"title": "source"}),
-             ("PATCH", f"/api/decision-cards/{uuid.uuid4()}", {"title": "x"}),
-             ("PATCH", f"/api/sources/{uuid.uuid4()}", {"title": "x"})]
+    capabilities = client.get("/api/capabilities").json()
+    assert all(capabilities[flag] is False for flag in write_flags)
+    assert capabilities["personal_read"] is (mode == "replica")
+    assert capabilities["field_checks_read"] is (mode == "replica")
+
+    card_path = f"/api/decision-cards/{card['card_id']}"
+    source_path = f"/api/sources/{source['source_id']}"
+    item_path = f"/api/checklist-items/{item['item_id']}"
+    paths = [
+        ("PATCH", f"/api/projects/{project_id}", {"name": "changed"}),
+        ("POST", f"/api/projects/{project_id}/decision-cards", {"title": "decision"}),
+        ("PATCH", card_path, {"title": "changed"}),
+        ("POST", f"{card_path}/evidence", {"confirm": True, "evidence_refs": []}),
+        ("POST", f"/api/projects/{project_id}/sources", {"title": "source"}),
+        ("PATCH", source_path, {"title": "changed"}),
+        ("POST", f"/api/projects/{project_id}/checklists", checklist_changes),
+        ("PATCH", f"/api/checklists/{checklist['instance_id']}", {"lifecycle_state": "archived"}),
+        ("PATCH", item_path, {"method_text": "changed"}),
+        ("POST", f"{item_path}/checks", {"record_kind": "inspection", "result": "unable_to_verify",
+                                        "note": "保留观察", "criteria_snapshot_hash": item["criteria_snapshot_hash"]}),
+    ]
     for method, path, changes in paths:
-        response = personal_env["client"].request(method, path, json=envelope(changes, base=1))
-        assert response.status_code == 403 and response.json()["code"] == code
+        response = client.request(method, path, json=envelope(changes, base=1, epoch=epoch))
+        assert (response.status_code, response.json().get("code")) == (403, code), (method, path)
+    payload = io.BytesIO()
+    Image.new("RGB", (4, 4), "red").save(payload, "PNG")
+    upload = client.post(
+        f"{source_path}/attachments",
+        headers={"X-Operation-Id": str(uuid.uuid4()), "X-Primary-Epoch": str(epoch)},
+        files={"file": ("fixture.png", payload.getvalue(), "image/png")},
+    )
+    assert (upload.status_code, upload.json().get("code")) == (403, code)
+    assert not attachment_root.exists()
+    assert stored_rows() == before
 
 
 def test_old_epoch_rejected_even_if_receipt_exists(personal_env):
@@ -223,6 +277,23 @@ def test_export_only_selected_cards_redacts_internal_links_and_credentials(perso
     assert "https://www.bilibili.com/video/BVpersonal?p=1" in result and "1.5 秒" in result
     assert "个人分类：空间 厨房；阶段 选材" in result
     assert "## 本次条件\n\n- 空间：卫生间" in result
+
+
+def test_markdown_export_preserves_unknown_time_and_real_zero(personal_env):
+    ref = add_atom()
+    con = db.connect()
+    con.execute("UPDATE evidence_ref SET start_ms=NULL,end_ms=NULL WHERE atom_id='personal-atom'")
+    con.execute("INSERT INTO evidence_ref(atom_id,video_id,modality,start_ms,end_ms,evidence_text) "
+                "VALUES('personal-atom','BVpersonal','asr',0,1000,'节目从零秒开始的依据')")
+    con.commit()
+    ref["target_fingerprint"] = identity.load_target(con, "atom", "personal-atom")[1]
+    con.close()
+
+    card = create(personal_env, evidence_refs=[ref])
+    response = personal_env["client"].get(f"/api/decision-cards/{card['card_id']}/export.md")
+    assert response.status_code == 200
+    assert "视频时间点：未知" in response.text
+    assert response.text.count("视频时间点：0 秒") == 1
 
 
 def test_archive_revision_and_invalid_fields(personal_env):

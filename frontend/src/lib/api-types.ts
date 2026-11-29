@@ -67,8 +67,8 @@ export interface AtomParameter {
 
 export interface AtomEvidence {
   id: string;
-  ms: number;
-  end: number;
+  ms: number | null;
+  end: number | null;
   mod: string; // backend may emit lowercase modality on atoms; normalized on load
   text: string;
 }
@@ -175,7 +175,7 @@ export interface SearchRow {
   target_fingerprint?: string;
   video: string | null;
   video_title: string;
-  ms: number;
+  ms?: number | null;
   mod: string | null;
   evidence_text: string;
 }
@@ -236,7 +236,7 @@ export interface AskRef {
   claim: string;
   video: string | null;
   video_title: string;
-  ms: number;
+  ms?: number | null;
   modality: string | null;
   polarity: string | null;
   stage: string | null;

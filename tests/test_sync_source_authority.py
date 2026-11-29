@@ -799,6 +799,27 @@ def test_pure_projection_requires_committed_dependencies_and_exact_owner():
             owner_profile_sha256=active["owner_profile_sha256"])
 
 
+@pytest.mark.parametrize("reference_layer", ["record_relations", "before_image"])
+def test_pure_projection_rejects_a_reference_to_an_earlier_record_digest(reference_layer):
+    active, records = projection_fixture()
+    origin = records[0][1]
+    if reference_layer == "before_image":
+        intent = records[2][1]
+        intent["expected_before"]["source_authority"] = {
+            "format_version": 1, "core_sha256": intent["core_sha256"], "origin": authority.record_ref(origin),
+            "defer": None, "resume": None, "failure": None, "publication": None,
+        }
+        records = [records[0], records[2]]
+    original = project(projection_payload(active, records), active)
+    origin["created_at"] = "2030-01-01T00:00:01.000Z"
+    assert original["records"][0]["record_sha256"] != authority.digest(origin)
+
+    # Both heads and journal entries match the replacement, but the reference
+    # still cites the original digest for this same record ID.
+    with rejected("REFERENCE_MISSING"):
+        project(projection_payload(active, records), active)
+
+
 def test_single_projection_retains_refs_without_forging_full_chain_closure():
     active, records = projection_fixture()
     record = records[1][1]

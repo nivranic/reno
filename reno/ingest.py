@@ -18,6 +18,26 @@ from pathlib import Path
 
 from . import config, db, storage_admin
 
+_XIAOHONGSHU_RETRY = "小红书未返回可下载视频。请确认笔记含有视频，并使用平台生成的完整分享链接重试。"
+_METADATA_RETRY_HINTS = (
+    (r"^ERROR: \[Douyin\] \d+: Fresh cookies \(not necessarily logged in\) are needed",
+     "抖音未返回视频详情。请检查原链接和本机配置的抖音 Cookie 后重试。"),
+    (r"^ERROR: \[XiaoHongShu\] [0-9a-f]{24}: No video formats found", _XIAOHONGSHU_RETRY),
+    (r"^ERROR: (?:\[generic\] )?Unsupported URL: https://www\.xiaohongshu\.com/login(?:\?|$)",
+     _XIAOHONGSHU_RETRY),
+)
+
+
+class ImportMetadataError(RuntimeError):
+    def __init__(self, stderr: str):
+        super().__init__(f"yt-dlp info failed: {stderr[-300:]}")
+        self.retry_hint = None
+        for pattern, hint in _METADATA_RETRY_HINTS:
+            if re.search(pattern, stderr, re.MULTILINE):
+                self.retry_hint = hint
+                break
+
+
 # cross-process guard: concurrent imports of the same URL/content must not
 # race on the download target or the sha dedup check-then-insert. The vid
 # file lock serializes the download; DB-level claim arbitration (INSERT DO
@@ -172,7 +192,9 @@ def ingest_url(url: str, *, enqueue_process=True, metadata_validator=None, sourc
     def legacy_metadata():
         info = _ytdlp(*selection_args, "--skip-download", "--dump-json", "--no-warnings", url)
         if info.returncode != 0:
-            raise RuntimeError(f"yt-dlp info failed: {info.stderr[-300:]}")
+            if sync_mode:
+                raise RuntimeError(f"yt-dlp info failed: {info.stderr[-300:]}")
+            raise ImportMetadataError(info.stderr)
         lines = info.stdout.strip().splitlines()
         if single_video and len(lines) != 1:
             if not sync_mode:
@@ -243,7 +265,11 @@ def ingest_file(path: str, *, enqueue_process=True, profile=None) -> dict:
     with lock:  # same target as URL downloads - serialize writers
         if not v.exists():
             import shutil
-            shutil.copy2(p, v)
+            # A retry must never mistake an interrupted copy for the original.
+            with tempfile.TemporaryDirectory(prefix=".import-", dir=vdir) as staging:
+                staged_video = Path(staging) / v.name
+                shutil.copy2(p, staged_video)
+                staged_video.replace(v)
         fake = {"id": vid, "title": p.stem, "uploader": None,
                 "duration": _duration_of(v), "width": None, "height": None,
                 "fps": None, "webpage_url": None}

@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search as SearchIcon } from "lucide-react";
 import { facetsQuery, qk, searchQuery } from "@/lib/queries";
 import type { SearchResponse, SearchRow } from "@/lib/api-types";
-import { fmtMs } from "@/lib/time";
+import { fmtMs, videoEvidencePath } from "@/lib/time";
 import { useScrollRestore } from "@/lib/url-state";
 import { PageHeader, EmptyState, ErrorState, ListSkeleton, InlineSpinner } from "@/components/shared/states";
 import { PolarityBadge } from "@/components/shared/status-badge";
@@ -218,6 +218,7 @@ export default function SearchPage() {
 }
 
 function ResultCard({ row, tokens }: { row: SearchRow; tokens: string[] }) {
+  const timeLabel = row.ms == null ? "时间未知" : fmtMs(row.ms);
   const cond = Object.entries(row.conditions ?? {}).filter(
     ([k, v]) => k !== "_notes" && v !== "" && v != null,
   );
@@ -267,7 +268,7 @@ function ResultCard({ row, tokens }: { row: SearchRow; tokens: string[] }) {
             </span>
           ) : null}
           {row.mod ? <ModalityTag mod={row.mod} size="sm" /> : null}
-          <span className="font-mono tabular-nums">{fmtMs(row.ms)}</span>
+          {row.video && <span className="font-mono tabular-nums">{timeLabel}</span>}
           <span className="min-w-0 truncate" title={row.video_title || row.video || undefined}>
             {row.video_title || row.video || "无来源"}
           </span>
@@ -276,7 +277,15 @@ function ResultCard({ row, tokens }: { row: SearchRow; tokens: string[] }) {
           <summary className="cursor-pointer py-1">条件、例外与价格口径</summary>
           <KnowledgeDetails knowledge={row} />
         </details>
-        {row.video ? <EvidenceLink className="mt-2 inline-flex min-h-9 items-center text-[12.5px] text-acc underline" to={`/videos/${row.video}?t=${row.ms}`} aria-label={`跳转到视频 ${row.video_title || row.video},时间 ${fmtMs(row.ms)}`}>查看视频证据 · {fmtMs(row.ms)}</EvidenceLink> : <p className="mt-2 text-[12px] text-muted">来源视频不可用</p>}
+        {row.video ? (
+          <EvidenceLink
+            className="mt-2 inline-flex min-h-9 items-center text-[12.5px] text-acc underline"
+            to={videoEvidencePath(row.video, row.ms)}
+            aria-label={`跳转到视频 ${row.video_title || row.video},${row.ms == null ? timeLabel : `时间 ${timeLabel}`}`}
+          >
+            查看视频证据 · {timeLabel}
+          </EvidenceLink>
+        ) : <p className="mt-2 text-[12px] text-muted">来源视频不可用</p>}
       </article>
   );
   // rows without a video render as a static card, not a dead "#" link that

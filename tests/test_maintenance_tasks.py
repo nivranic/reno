@@ -151,6 +151,38 @@ def test_reports_filter_rejected_and_static_never_calls_model(task_env, monkeypa
     assert report.metadata()["summary"]["status"] == "latest"
 
 
+@pytest.mark.parametrize(("name", "dimension"), [
+    pytest.param("checklist", "验收质检", id="acceptance-checklist"),
+    pytest.param("checklist", "施工工艺", id="ordinary-checklist"),
+    pytest.param("prices", "报价采购", id="prices"),
+])
+def test_report_distinguishes_unknown_evidence_time_from_video_start(task_env, name, dimension):
+    cases = [
+        ("unknown", "未注明片段位置", None, "video（时间点未知）"),
+        ("zero", "视频片头依据", 0, "video@0s"),
+        ("later", "稍后片段依据", 1750, "video@1s"),
+    ]
+    atoms = [
+        {"id": atom_id, "claim": claim, "polarity": "recommend", "confidence": 0.9,
+         "stage": "防水", "dimension": dimension, "prices": [{"object": claim, "amount": 10, "unit": "元"}],
+         "evidence_refs": [{"modality": "asr", "start_ms": start, "end_ms": None, "evidence_text": claim}]}
+        for atom_id, claim, start, _ in cases
+    ]
+    with storage_admin.connection() as con:
+        db.replace_atoms(con, "video", atoms)
+        con.commit()
+
+    generate = {"checklist": report.checklist_report, "prices": report.prices_report}[name]
+    generate()
+    content = report.read_report(name)
+    for _, claim, _, expected_source in cases:
+        line = next(line for line in content.splitlines() if claim in line)
+        assert expected_source in line
+        if expected_source != "video@0s":
+            assert "video@0s" not in line
+    assert report.metadata()[name]["status"] == "latest"
+
+
 def test_report_changes_during_generation_are_stale_and_failure_keeps_previous(task_env, monkeypatch):
     _seed_report_atoms()
     def changed_while_reading(*args, **kwargs):

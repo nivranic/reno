@@ -371,8 +371,8 @@ def validate_record2(kind, value, activation):
     return deepcopy(value)
 
 
-def _resolve(entries, ref):
-    return permanent._resolve_record(entries, ref)
+def _resolve(entries, ref, *, record_digest=None):
+    return permanent._resolve_record(entries, ref, record_digest=record_digest)
 
 
 def _control_group2(record):
@@ -383,7 +383,7 @@ def _control_group2(record):
         "origin": basis["origin_ref"], "admission": basis["admission_ref"], "claim": basis["claim"]})
 
 
-def _control_outcomes2(entries, control, *, check=None):
+def _control_outcomes2(entries, control, *, check=None, record_digest=None):
     """Every real positive/negative, including disposed original wire facts."""
     check = check or (lambda: None)
     positive, negative = [], []
@@ -392,13 +392,13 @@ def _control_outcomes2(entries, control, *, check=None):
         if item["state"] != "committed":
             continue
         receipt, result = item["record"], item["record"]["result"]
-        direct = (receipt["format_version"] == 2 and receipt["request_ref"] == permanent.record_ref(control))
+        direct = (receipt["format_version"] == 2 and receipt["request_ref"] == permanent._record_ref(control, record_digest))
         disposed = result.get("original_request_id") == control["record_id"] and "disposition" in result
         if not direct and not disposed:
             continue
         if receipt["format_version"] != 2:
             _fail("CONTROL_RECONCILIATION_REQUIRED")
-        intent = _resolve(entries, receipt["request_ref"])
+        intent = _resolve(entries, receipt["request_ref"], record_digest=record_digest)
         _same(receipt["core_sha256"], control["core_sha256"])
         _bound_result(intent, receipt)
         if direct:
@@ -415,7 +415,7 @@ def _control_outcomes2(entries, control, *, check=None):
         if registered is None or registered["state"] != "committed" or registered["record"]["format_version"] != 2:
             _fail("REGISTRATION_REQUIRED")
         _same(registered["record"]["result"], registration)
-        registered_intent = _resolve(entries, registered["record"]["request_ref"])
+        registered_intent = _resolve(entries, registered["record"]["request_ref"], record_digest=record_digest)
         _same((registered_intent["request"]["kind"], registered_intent["request"]["original_request"]),
               ("source_register", control["request"]))
         _bound_result(registered_intent, registered["record"])
@@ -435,21 +435,21 @@ def _control_outcomes2(entries, control, *, check=None):
     return positive, negative
 
 
-def _positive_parent_refs2(entries, refs, core_sha):
-    control = _resolve(entries, refs["control_ref"])
-    receipt = _resolve(entries, refs["receipt_ref"])
+def _positive_parent_refs2(entries, refs, core_sha, *, record_digest=None):
+    control = _resolve(entries, refs["control_ref"], record_digest=record_digest)
+    receipt = _resolve(entries, refs["receipt_ref"], record_digest=record_digest)
     _same((control["core_sha256"], control["request"]["kind"]), (core_sha, "budget_defer"))
-    positive, negative = _control_outcomes2(entries, control)
+    positive, negative = _control_outcomes2(entries, control, record_digest=record_digest)
     if negative:
         _fail("PARENT_MISMATCH")
-    selected = next((fact for row, fact, _ in positive if permanent.record_ref(row) == refs["receipt_ref"]), None)
+    selected = next((fact for row, fact, _ in positive if permanent._record_ref(row, record_digest) == refs["receipt_ref"]), None)
     if selected is None:
         _fail("PARENT_RECEIPT_REQUIRED")
     _same(receipt["core_sha256"], core_sha)
     return {"request": deepcopy(control["request"]), "receipt": deepcopy(selected)}
 
 
-def control_retirement_graph2(entries, control_request_id, *, check=None, allow_reserved=False):
+def control_retirement_graph2(entries, control_request_id, *, check=None, allow_reserved=False, record_digest=None):
     """Entire same-paid-identity family; a detached graph is never a permit.
 
     A child cites one real negative predecessor. No bounded historical list,
@@ -476,19 +476,19 @@ def control_retirement_graph2(entries, control_request_id, *, check=None, allow_
         if item["state"] != "committed" and not (allow_reserved and identifier == control_request_id and item["state"] == "reserved"):
             _fail("CONTROL_PENDING")
         record = item["record"]
-        outcomes[identifier] = _control_outcomes2(entries, record, check=check)
+        outcomes[identifier] = _control_outcomes2(entries, record, check=check, record_digest=record_digest)
         head = record.get("retirement_head")
         if head is None:
             continue
-        receipt = _resolve(entries, head)
+        receipt = _resolve(entries, head, record_digest=record_digest)
         result = receipt["result"]
         if result.get("disposition") != "not_applied":
             _fail("RETIREMENT_NEGATIVE_REQUIRED")
         previous = result["original_request_id"]
         if previous not in nodes or nodes[previous]["state"] != "committed":
             _fail("RETIREMENT_PARENT_REQUIRED")
-        positives, negatives = _control_outcomes2(entries, nodes[previous]["record"], check=check)
-        if positives or len(negatives) != 1 or permanent.record_ref(negatives[0]) != head:
+        positives, negatives = _control_outcomes2(entries, nodes[previous]["record"], check=check, record_digest=record_digest)
+        if positives or len(negatives) != 1 or permanent._record_ref(negatives[0], record_digest) != head:
             _fail("RETIREMENT_NEGATIVE_REQUIRED")
         if previous in children:
             _fail("CONTROL_FORK")
@@ -524,15 +524,15 @@ def control_retirement_graph2(entries, control_request_id, *, check=None, allow_
     leaf_record = nodes[leaf]["record"]
     positive, negative = outcomes[leaf]
     ancestors = list(reversed(path[1:]))
-    retired = [permanent.record_ref(outcomes[key][1][0]) for key in ancestors]
-    return {"group": group, "root_ref": permanent.record_ref(nodes[next(iter(roots))]["record"]),
-        "leaf_ref": permanent.record_ref(leaf_record), "record_state": nodes[leaf]["state"],
-        "closed_head": None if not negative else permanent.record_ref(negative[0]),
-        "ancestor_refs": [permanent.record_ref(nodes[key]["record"]) for key in ancestors],
+    retired = [permanent._record_ref(outcomes[key][1][0], record_digest) for key in ancestors]
+    return {"group": group, "root_ref": permanent._record_ref(nodes[next(iter(roots))]["record"], record_digest),
+        "leaf_ref": permanent._record_ref(leaf_record, record_digest), "record_state": nodes[leaf]["state"],
+        "closed_head": None if not negative else permanent._record_ref(negative[0], record_digest),
+        "ancestor_refs": [permanent._record_ref(nodes[key]["record"], record_digest) for key in ancestors],
         "retired_disposition_refs": retired, "parent_defer_refs": deepcopy(leaf_record.get("parent_defer_refs"))}
 
 
-def _control_relations2(entries, *, check):
+def _control_relations2(entries, *, check, record_digest):
     checked_groups = set()
     for item in entries["controls"].values():
         check()
@@ -540,7 +540,7 @@ def _control_relations2(entries, *, check):
         if record["format_version"] != 2:
             continue
         basis, scope = record["creation_basis"], record["control_scope"]
-        origin = _resolve(entries, basis["origin_ref"])
+        origin = _resolve(entries, basis["origin_ref"], record_digest=record_digest)
         _same(origin["core_sha256"], record["core_sha256"])
         if (scope["home_epoch"] != origin["core"]["local_epoch"]) != (record["preservation_provenance"] is not None):
             _fail("RESTORE_REQUIRED")
@@ -548,17 +548,18 @@ def _control_relations2(entries, *, check):
         for name in ("origin", "defer", "resume", "failure", "publication"):
             ref = before["source_authority"][name]
             if ref is not None:
-                _same(_resolve(entries, ref)["core_sha256"], record["core_sha256"])
+                _same(_resolve(entries, ref, record_digest=record_digest)["core_sha256"], record["core_sha256"])
         if record["request"]["kind"] == "budget_resume":
-            parent = _positive_parent_refs2(entries, record["parent_defer_refs"], record["core_sha256"])
+            parent = _positive_parent_refs2(entries, record["parent_defer_refs"], record["core_sha256"],
+                record_digest=record_digest)
             _same(parent["request"]["claim"], basis["claim"])
             provenance = record["resume_provenance"]
             if provenance["producer"] == "sync_budget_timer":
                 timer = entries["receipts"].get(provenance["operation_id"])
                 if timer is None or timer["state"] != "committed":
                     _fail("RESUME_REQUIRED")
-                _same(permanent.digest(timer["record"]), provenance["receipt_sha256"])
-                intent = _resolve(entries, timer["record"]["request_ref"])
+                _same(record_digest(timer["record"]), provenance["receipt_sha256"])
+                intent = _resolve(entries, timer["record"]["request_ref"], record_digest=record_digest)
                 _same((intent["request"]["kind"], intent["request"]["core_sha256"],
                        intent["request"]["defer_request"], intent["request"]["defer_receipt"]),
                       ("budget_timer", record["core_sha256"], parent["request"], parent["receipt"]))
@@ -571,7 +572,7 @@ def _control_relations2(entries, *, check):
             if len(reserved) > 1:
                 _fail("CONTROL_PENDING")
             control_retirement_graph2(entries, reserved[0] if reserved else record["record_id"],
-                check=check, allow_reserved=bool(reserved))
+                check=check, allow_reserved=bool(reserved), record_digest=record_digest)
             checked_groups.add(group)
 
 
@@ -607,12 +608,14 @@ def _bound_result(intent, receipt):
             _fail()
 
 
-def record_relations2(entries, *, check=None):
+def record_relations2(entries, *, check=None, record_digest=None):
     """Full mixed ledger closure, including direct receipt and timer branches."""
     check = check or (lambda: None)
+    if record_digest is None:
+        record_digest = permanent.digest
     if any(item["record"]["format_version"] == 2 for item in entries["publications"].values()):
         from . import sync_source_publication_local2 as publications
-        publications.record_relations2(entries, check=check)
+        publications.record_relations2(entries, check=check, record_digest=record_digest)
     admissions, outcomes = {}, {}
     originals = {}
     for folder in ("controls", "requests"):
@@ -636,12 +639,12 @@ def record_relations2(entries, *, check=None):
                 if record["format_version"] == 2:
                     _fail("ORIGIN_REQUIRED")
             else:
-                origin = _resolve(entries, basis["origin_ref"])
+                origin = _resolve(entries, basis["origin_ref"], record_digest=record_digest)
                 _same(origin["core_sha256"], record["core_sha256"])
             if basis["admission_ref"] is not None:
                 ref = basis["admission_ref"]
                 old = entries["receipts"].get(ref["admission_id"])
-                if old is None or old["state"] != "committed" or permanent.digest(old["record"]) != ref["record_sha256"]:
+                if old is None or old["state"] != "committed" or record_digest(old["record"]) != ref["record_sha256"]:
                     _fail("ADMISSION_PARENT_REQUIRED")
                 result = old["record"]["result"]
                 for key in ("admission_id", "core_sha256", "request_sha256", "admission_sha256"):
@@ -673,25 +676,26 @@ def record_relations2(entries, *, check=None):
                 _same(actual["record"]["result"], registration)
         if value["format_version"] == 2 and value["request"]["kind"] == "budget_timer":
             body = value["request"]
-            _same(_resolve(entries, body["origin_ref"])["core_sha256"], value["core_sha256"])
-            parent = _actual_parent(entries, body["defer_request"]["request_id"], value["core_sha256"])
+            _same(_resolve(entries, body["origin_ref"], record_digest=record_digest)["core_sha256"], value["core_sha256"])
+            parent = _actual_parent(entries, body["defer_request"]["request_id"], value["core_sha256"],
+                record_digest=record_digest)
             _same(parent, {"request": body["defer_request"], "receipt": body["defer_receipt"]})
         before = value["expected_before"]
         if before["source_authority"] is not None:
             for name in ("origin", "defer", "resume", "failure", "publication"):
                 ref = before["source_authority"][name]
                 if ref is not None:
-                    _same(_resolve(entries, ref)["core_sha256"], value["core_sha256"])
+                    _same(_resolve(entries, ref, record_digest=record_digest)["core_sha256"], value["core_sha256"])
         if before["admission_ref"] is not None:
             ref = before["admission_ref"]
             parent = entries["receipts"].get(ref["admission_id"])
-            if parent is None or parent["state"] != "committed" or permanent.digest(parent["record"]) != ref["record_sha256"]:
+            if parent is None or parent["state"] != "committed" or record_digest(parent["record"]) != ref["record_sha256"]:
                 _fail("ADMISSION_PARENT_REQUIRED")
     for item in entries["receipts"].values():
         check()
         receipt = item["record"]
         if receipt["format_version"] == 2:
-            intent = _resolve(entries, receipt["request_ref"])
+            intent = _resolve(entries, receipt["request_ref"], record_digest=record_digest)
             _same(intent["core_sha256"], receipt["core_sha256"])
         else:
             selected = entries["requests"].get(receipt["record_id"])
@@ -723,7 +727,7 @@ def record_relations2(entries, *, check=None):
             if branch in admissions and admissions[branch] != result["admission_id"]:
                 _fail("ADMISSION_BRANCH")
             admissions[branch] = result["admission_id"]
-    _control_relations2(entries, check=check)
+    _control_relations2(entries, check=check, record_digest=record_digest)
 
 
 def public_refs2(kind, record):
@@ -2145,17 +2149,17 @@ def publish_http_receipt_locked(*, profile, store, client, request_id, request_s
             return {"record": deepcopy(saved), "ref": permanent.record_ref(saved)}
 
 
-def _actual_parent(entries, defer_id, core_sha):
+def _actual_parent(entries, defer_id, core_sha, *, record_digest=None):
     for item in entries["receipts"].values():
         if item["state"] != "committed":
             continue
         record, result = item["record"], item["record"]["result"]
         if record["format_version"] == 2:
-            intent = _resolve(entries, record["request_ref"])
+            intent = _resolve(entries, record["request_ref"], record_digest=record_digest)
             if intent["request"]["kind"] == "budget_defer" and intent["record_id"] == defer_id and intent["core_sha256"] == core_sha:
                 return {"request": deepcopy(intent["request"]), "receipt": deepcopy(result)}
         if result.get("original_kind") == "budget_defer" and result.get("original_request_id") == defer_id and result.get("disposition") == "applied" and result.get("core_sha256") == core_sha:
-            intent = (_resolve(entries, record["request_ref"]) if record["format_version"] == 2
+            intent = (_resolve(entries, record["request_ref"], record_digest=record_digest) if record["format_version"] == 2
                 else entries["requests"][record["record_id"]]["record"])
             return {"request": deepcopy(intent["request"]["original_request"]), "receipt": deepcopy(result["original_receipt"])}
     _fail("PARENT_RECEIPT_REQUIRED")
@@ -2229,7 +2233,6 @@ class ReadmitIntentProducer2:
             _same(record, self._record)
         if self._restore is not None:
             self._restore._advance_creation(self)
-            self._restore.verify_source()
         if self._resume is not None:
             self._resume._advance_creation(self)
             self._resume.verify_source()

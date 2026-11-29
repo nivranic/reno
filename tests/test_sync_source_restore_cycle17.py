@@ -5,6 +5,7 @@ installed. No restore certificate, origin, worker or admission seal is faked.
 Only the external HTTP peer is isolated, as in the real Client parser tests.
 """
 from copy import deepcopy
+from contextlib import contextmanager
 from contextvars import copy_context
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -285,6 +286,8 @@ def restored_origin17(released16_env, monkeypatch, request):
                             actual_call(effects.record_control_receipt17_locked, profile=profile, store=store,
                                 request_id=value.defer_ref["record_id"])
                             tasks.resume_sync(job_id, profile=profile)
+                            # This fixture owns the job without the worker's periodic heartbeat.
+                            assert tasks.renew_worker(owner, profile=profile)
                             value.control_ref = actual_call(effects.freeze_budget_resume17_locked,
                                 profile=profile, store=store, client=value.client)
                             actual_call(effects.install_control17_locked, profile=profile, store=store,
@@ -352,6 +355,56 @@ def test_restored_capture_rejects_state_change_without_its_actual_held_cas_guard
                     captured.verify_source()
                 finally:
                     value.store.update({"seeded": before["seeded"]})
+
+
+def test_control_creation_rejects_a_changed_lock_before_commit(released16_env, monkeypatch):
+    from reno import storage_lifecycle as lifecycle
+    from tests.test_storage_source_authority_roots import ledger
+
+    original = runtime.CompletedRestoreCapture17._verify_budget_writer
+    checked = None
+
+    def damage_terminal_marker(captured, con, writer):
+        nonlocal checked
+        producer = effects._CREATION.get()
+        if (producer is None or producer._restore_capture is not captured
+                or producer._history_capture is None or not writer._closing):
+            return original(captured, con, writer)
+        assert con.in_transaction
+        profile = producer.profile
+        heads = (profile.database.parent / permanent.DB_HEAD_NAME,
+                 profile.checkpoints / permanent.CHECKPOINT_HEAD_NAME)
+        directory = ledger(producer.store)
+        namespaces = (directory / "journal", directory / "controls")
+        checked = (
+            heads, tuple(path.read_bytes() for path in heads),
+            namespaces, tuple(sorted(entry.name for entry in path.iterdir()) for path in namespaces),
+        )
+        lock = captured._guard._locks[0]
+        marker = lock.directory.path / lifecycle.LOCK_NAME
+        original_byte = lifecycle._MARKER[1:2]
+
+        def write_marker(byte):
+            with marker.open("r+b", buffering=0) as output:
+                output.seek(1)
+                assert output.write(byte) == 1
+
+        try:
+            write_marker(bytes([original_byte[0] ^ 1]))
+            return original(captured, con, writer)
+        finally:
+            write_marker(original_byte)
+
+    monkeypatch.setattr(runtime.CompletedRestoreCapture17, "_verify_budget_writer", damage_terminal_marker)
+    fixture = contextmanager(restored_origin17.__wrapped__)
+    with pytest.raises(lifecycle.StorageLifecycleError) as fault:
+        with fixture(released16_env, monkeypatch, SimpleNamespace(param="admitted_defer_double")):
+            pytest.fail("The control writer accepted the changed lock")
+    assert fault.value.code == "STORAGE_LOCK_INVALID"
+    assert checked is not None
+    heads, expected_heads, namespaces, expected_names = checked
+    assert tuple(path.read_bytes() for path in heads) == expected_heads
+    assert tuple(sorted(entry.name for entry in path.iterdir()) for path in namespaces) == expected_names
 
 
 @pytest.mark.parametrize("restored_origin17", ["defer"], indirect=True)
@@ -491,15 +544,25 @@ def test_restored_negative_resume_then_new_scope_refund_readmit_keeps_original_p
 
 
 @pytest.mark.parametrize("restored_origin17", ["double"], indirect=True)
-def test_historical_restore_prefix_reads_the_original_certificate_under_the_complete_current_chain(restored_origin17):
+def test_historical_restore_prefix_reads_the_original_certificate_under_the_complete_current_chain(
+        restored_origin17, monkeypatch):
     value = restored_origin17
     original = value.original_restore_ref
     before = deepcopy(value.store.read())
+    verify_source = runtime.CompletedRestoreCapture17.verify_source
+    verified = []
+
+    def track(capture):
+        verify_source(capture)
+        verified.append(capture)
+
+    monkeypatch.setattr(runtime.CompletedRestoreCapture17, "verify_source", track)
     with value.store.reference_operation(), runtime.capture_historical_prefix_locked(profile=value.profile,
             store=value.store, operation_id=original["operation_id"],
             expected_result_sha256=original["receipt_sha256"], to_epoch=value.core["local_epoch"] + 1) as captured:
         assert type(captured) is runtime.HistoricalRestorePrefixCapture17
         assert not isinstance(captured, runtime.CompletedRestoreCapture17)
+        assert verified == [captured._current]
         assert captured.provenance_ref() == original
         assert captured.preservation_observation(from_epoch=value.core["local_epoch"]) == value.original_preservation
         with pytest.raises(runtime.RuntimeRestoreError, match="FACTORY_REQUIRED"):
@@ -508,6 +571,8 @@ def test_historical_restore_prefix_reads_the_original_certificate_under_the_comp
         with sql.connection(value.profile, write=True) as con:
             captured.verify_for_commit(con, writer_permit=sql.require_writer(con, profile=value.profile))
         captured.verify_source()
+        assert verified == [captured._current] * 2
+    assert verified == [captured._current] * 3
     assert value.store.read() == before
     with pytest.raises(runtime.RuntimeRestoreError, match="FACTORY_REQUIRED"):
         captured.verify_source()

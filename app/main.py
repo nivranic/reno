@@ -20,7 +20,7 @@ APP_DIR = Path(__file__).parent
 DIST = APP_DIR.parent / "frontend" / "dist"
 
 
-def create_app() -> FastAPI:
+def create_app(*, start_worker: bool = False) -> FastAPI:
     app = FastAPI(title="reno", docs_url=None, redoc_url=None)
 
     # Schema changes belong to explicit setup, never to an arbitrary request.
@@ -30,18 +30,21 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app):
+        from reno import storage_admin, worker
+        from starlette.concurrency import run_in_threadpool
+
         try:
             if not config.db_path().exists():
                 db.initialize()
             # Member setup validates schema, then creates/enrolls new roots.
             # Ordinary configuration reads and requests never perform setup.
-            from reno import storage_admin
-            from starlette.concurrency import run_in_threadpool
             await run_in_threadpool(storage_admin.setup)
+            if start_worker:
+                # Acquiring the worker lease writes SQLite. Finish membership
+                # validation before this process starts any queue activity.
+                await run_in_threadpool(worker.ensure_running)
             yield
         finally:
-            from reno import worker
-            from starlette.concurrency import run_in_threadpool
             # Keep the event loop responsive while in-flight work observes its
             # cancellation boundary. Never report shutdown while it can write.
             while not await run_in_threadpool(worker.stop_running, timeout=5):

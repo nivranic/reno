@@ -195,7 +195,17 @@ export async function submitAsk(text?: string, retry = false) {
   const turns = retry && initial.turns.at(-1)?.role === "user" ? initial.turns.slice(0, -1) : initial.turns;
   const history: AskHistoryTurn[] = turns.slice(-4).map(({ role, content }) => ({ role, content }));
   const context = initial.context ? structuredClone(initial.context) : undefined;
-  update({ ...state, ask: { ...initial, draft: "", error: undefined, status: "submitting", request_id: requestId, turns: [...turns, { id: uid(), role: "user", content: question }] } });
+  update({
+    ...state,
+    ask: {
+      ...initial,
+      draft: retry ? initial.draft : "",
+      error: undefined,
+      status: "submitting",
+      request_id: requestId,
+      turns: [...turns, { id: uid(), role: "user", content: question }],
+    },
+  });
   const current = () => state.ask.session_id === initial.session_id && state.ask.generation === initial.generation && state.ask.request_id === requestId;
   try {
     const result = await postAsk(question, history, controller.signal, context);

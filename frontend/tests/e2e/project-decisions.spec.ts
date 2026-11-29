@@ -3,6 +3,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { readQaManifest } from "./qa-manifest";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 async function access(request: APIRequestContext) {
   const cap = await (await request.get("/api/capabilities")).json();
@@ -74,7 +75,26 @@ test("revision conflicts keep drafts; source changes and removal retain snapshot
   await page.reload(); await expect(page.getByText("内容已变化", { exact: true })).toBeVisible(); await page.getByRole("button", { name: "检查并更新依据" }).click(); await page.getByText("查看保存版本与当前版本").click(); await expect(page.getByRole("dialog").getByText(/原始摘录/)).toBeVisible(); await expect(page.getByRole("dialog").getByText(/更新后的摘录/)).toBeVisible(); await page.getByRole("button", { name: "确认更新为新版本" }).click(); await expect(page.getByText(/版本 4 ·/)).toBeVisible();
   // Simulate an externally lost source ONLY in this already verified disposable database.
   const manifest = readQaManifest();
-  execFileSync(path.resolve("../.venv/Scripts/python.exe"), ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute(\"select value from meta where key='qa_instance_id'\").fetchone()[0]==sys.argv[2]; c.execute('delete from source_record where source_id=?',(sys.argv[3],)); c.commit()", path.join(manifest.root, "data", "reno.db"), manifest.qa_instance_id, source.source_id]);
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+  const python = process.env.RENO_E2E_PYTHON || path.resolve(repo,
+    process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
+  execFileSync(python, ["-I", "-c", `
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+root, instance, source_id = sys.argv[1:]
+database = Path(root, "data", "reno.db")
+with closing(sqlite3.connect(database.as_uri() + "?mode=rw", uri=True)) as con, con:
+    con.execute("BEGIN IMMEDIATE")
+    identity = con.execute("SELECT value FROM meta WHERE key='qa_instance_id'").fetchone()
+    if identity != (instance,):
+        raise ValueError("Expected the matching isolated QA database")
+    deleted = con.execute("DELETE FROM source_record WHERE source_id=?", (source_id,))
+    if deleted.rowcount != 1:
+        raise ValueError("Expected exactly one matching fixture source")
+`, manifest.root, manifest.qa_instance_id, source.source_id], { windowsHide: true, timeout: 15_000 });
   await page.reload(); await expect(page.getByText("原来源已缺失", { exact: true })).toBeVisible(); await expect(page.getByText("原始依据", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "归档决定", exact: true }).click(); await expect(page.getByRole("button", { name: "恢复为考虑中" })).toBeVisible(); await page.getByRole("button", { name: "查看历史版本" }).click(); await expect(page.getByText(/版本 1 ·/)).toBeVisible();
   const download = page.waitForEvent("download"); await page.getByRole("button", { name: "导出 Markdown" }).click(); expect((await download).suggestedFilename()).toMatch(/\.md$/);

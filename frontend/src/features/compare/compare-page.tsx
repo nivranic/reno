@@ -12,7 +12,7 @@ import { ProjectContextBar } from "@/components/shared/project-context-bar";
 import { SaveDecisionButton } from "@/features/decisions/decision-dialog";
 import { conditionsEqual, conditionsText } from "@/features/project/project-context-editor";
 import type { CompareSide, SearchRow } from "@/lib/api-types";
-import { fmtMs } from "@/lib/time";
+import { fmtMs, videoEvidencePath } from "@/lib/time";
 import { PageHeader, EmptyState, ErrorState, InlineSpinner } from "@/components/shared/states";
 import { PolarityBadge } from "@/components/shared/status-badge";
 import { DimensionBadge } from "@/components/shared/knowledge-tags";
@@ -149,7 +149,9 @@ function AtomLine({ row, anchor }: { row: SearchRow; anchor: string }) {
       <KnowledgeDetails knowledge={row} compact />
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-0.5 text-[11px] text-muted">
         <span>{row.space ?? "—"}</span>
-        <span className="font-mono tabular-nums">{fmtMs(row.ms)}</span>
+        {row.video && (
+          <span className="font-mono tabular-nums">{row.ms == null ? "时间未知" : fmtMs(row.ms)}</span>
+        )}
         <span className="min-w-0 truncate" title={row.video_title || undefined}>
           {row.video_title || "无来源"}
         </span>
@@ -164,7 +166,7 @@ function AtomLine({ row, anchor }: { row: SearchRow; anchor: string }) {
   return (
     <li data-reading-anchor={anchor}>
       <EvidenceLink
-        to={`/videos/${encodeURIComponent(row.video)}?t=${row.ms}`}
+        to={videoEvidencePath(row.video, row.ms)}
         className="block rounded-ctl border border-line px-2.5 py-2 transition-colors hover:bg-acc-soft/20"
       >
         {body}

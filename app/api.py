@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 
 from reno import ask as ask_module
 from reno import config, db, frame_cache, ingest, review, storage_admin, sync_visibility
+from reno.evidence_identity import atom_fingerprint
 from reno.media import extract_frame
 
 router = APIRouter(prefix="/api")
@@ -509,16 +510,19 @@ SEARCH_FILTERS = ("category", "space", "stage", "dimension", "polarity", "status
 def search(q: str = "", category: str = "", space: str = "", stage: str = "",
            dimension: str = "", polarity: str = "", status: str = "",
            page: int = 1, page_size: int = 30):
-    """Atom search: phrase match first, then CJK-bigram OR fallback (the same
-    retrieval as /ask) so multi-term queries like 卫生间防水高度 still hit.
-    Filters are exact-match on controlled-vocabulary columns."""
+    """Atom search shares phrase, topic and fallback retrieval with /ask.
+
+    Filters are exact-match on controlled-vocabulary columns.
+    """
     if page < 1 or not 1 <= page_size <= 100 or len(q) > 2000:
         raise HTTPException(400, "invalid search pagination or query")
     con = db.connect()
     try:
         con.execute("BEGIN")
         from reno.ask import retrieve
-        atoms_by_id = {a["id"]: a for a in review.annotate_atoms(con, db.all_atoms(con, public=True), public=True)}
+        atoms = review.annotate_atoms(con, db.all_atoms(con, public=True), public=True,
+                                      include_fingerprints=False)
+        atoms_by_id = {atom["id"]: atom for atom in atoms}
         filters = {"category": category, "space": space, "stage": stage,
                    "dimension": dimension, "polarity": polarity, "status": status}
         rows = retrieve(con, q.strip(), k=max(1, len(atoms_by_id)), atoms_by_id=atoms_by_id,
@@ -551,11 +555,11 @@ def _search_row(a: dict, titles: dict) -> dict:
             "review_stale": a.get("review_stale", False),
             "has_conflict": a.get("has_conflict", False),
             "has_outdated_conflict": a.get("has_outdated_conflict", False),
-            "target_fingerprint": a.get("target_fingerprint"),
+            "target_fingerprint": a.get("target_fingerprint") or atom_fingerprint(a),
             "source_published_at": info.get("source_published_at"),
             "video": vid,
             "video_title": info.get("title") or "",
-            "ms": ev["start_ms"] if ev else 0,
+            "ms": ev["start_ms"] if ev else None,
             "mod": ev["modality"] if ev else None,
             "evidence_text": (ev["evidence_text"] or "")[:120] if ev else ""}
 
@@ -639,8 +643,11 @@ def compare(items: str = "", per_dimension_limit: int = 5, context: str = ""):
     try:
         con.execute("BEGIN")
         from reno.ask import retrieve
+        from reno.condition_match import assess
         from reno.dict import dimensions
-        atoms_by_id = {a["id"]: a for a in review.annotate_atoms(con, db.all_atoms(con, public=True), public=True)}
+        atoms = review.annotate_atoms(con, db.all_atoms(con, public=True), public=True,
+                                      include_fingerprints=False)
+        atoms_by_id = {atom["id"]: atom for atom in atoms}
         # A short quote can omit the object's qualifier (e.g. 两米 while its
         # referenced transcript says 防水高度). Use only the actually linked
         # source segment, never unrelated text elsewhere in the video.
@@ -662,14 +669,18 @@ def compare(items: str = "", per_dimension_limit: int = 5, context: str = ""):
                     if _lexical_gate(a, name)]
             grouped = {d: [] for d in all_dims}
             for a in hits:
-                from reno.condition_match import assess
-                grouped.setdefault(a.get("dimension") or "其他", []).append(
-                    {**_search_row(a, titles), "condition_match": assess(a, context_used)})
+                grouped.setdefault(a.get("dimension") or "其他", []).append(a)
                 hit_ids.setdefault(a["id"], set()).add(name)
+            groups = []
+            for dimension, group in grouped.items():
+                if not group:
+                    continue
+                rows = [{**_search_row(atom, titles), "condition_match": assess(atom, context_used)}
+                        for atom in group[:per_dimension_limit]]
+                groups.append({"dimension": dimension, "atoms": rows, "total": len(group),
+                               "truncated": len(group) > per_dimension_limit})
             sides.append({"item": name,
-                          "groups": [{"dimension": d, "atoms": g[:per_dimension_limit],
-                                      "total": len(g), "truncated": len(g) > per_dimension_limit}
-                                     for d, g in grouped.items() if g],
+                          "groups": groups,
                           "missing_dimensions": [d for d in all_dims if not grouped[d]],
                           "total": len(hits), "coverage_scope": "full_filtered_set",
                           "truncated": any(len(g) > per_dimension_limit for g in grouped.values())})

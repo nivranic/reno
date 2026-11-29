@@ -7,7 +7,9 @@ import pytest
 
 from reno import sync_source_authority as permanent, sync_source_readmit_local2 as local
 from reno import sync_source_readmit_contract as wire
+from reno import storage_lifecycle, sync_state
 from reno.sync_protocol import SyncError
+from tests.test_storage_source_authority_roots import ledger, write
 from tests import test_sync_source_authority as historical
 from tests import test_sync_source_readmit_contract as sample
 
@@ -176,6 +178,69 @@ def test_readmit_settles_exactly_current_defer_resume_and_keeps_three_old_negati
     assert len(family.negatives) == 3
     assert selection["defer_fact"]["request"]["budget_operation_id"] == family.parent["request"]["budget_operation_id"]
     assert selection["resume_fact"]["request"]["defer_request_id"] == family.parent["record_id"]
+
+
+def test_live_observation_digests_are_bound_to_the_current_journal(tmp_path):
+    family = Family()
+    profile = storage_lifecycle.StorageProfile(tmp_path / "data" / "reno.db", tmp_path / "media",
+        tmp_path / "reports", tmp_path / "checkpoints")
+    storage_lifecycle.initialize(profile)
+    store = sync_state.StateStore(profile.database.parent, profile=profile)
+    store.initialize(family.activation["binding"], 1)
+    family.activation["owner_profile_sha256"] = permanent.profile_sha256(profile)
+    with historical.owner(store, initialize=True) as guard:
+        guard.activate_files(family.activation)
+
+    def write_history(*, change_committed_type=False):
+        # Seed historical files and heads for the real reader, without a new
+        # producer, then let the reader perform its full journal checks.
+        records = [(kind, entry["record"]) for kind, entries in family.entries.items() for entry in entries.values()]
+        payload = historical.projection_payload(family.activation, records)
+        if change_committed_type:
+            changed = next(event for event in payload["journal"]
+                           if event["state"] == "committed" and event["record"]["format_version"] == 1)
+            changed["record"] = {**changed["record"], "format_version": True}
+            previous = permanent.digest(family.activation)
+            for event in payload["journal"]:
+                event["previous_sha256"] = previous
+                previous = permanent.digest(event)
+            payload["db_head"]["sha256"] = previous
+            payload["checkpoint_head"]["sha256"] = previous
+        root = ledger(store)
+        for event in payload["journal"]:
+            write(root / "journal" / f"{event['ordinal']:08d}.json", event)
+        for kind, record in records:
+            write(root / kind / f"{record['record_id']}.json", record)
+        write(profile.database.parent / permanent.DB_HEAD_NAME, payload["db_head"])
+        write(profile.checkpoints / permanent.CHECKPOINT_HEAD_NAME, payload["checkpoint_head"])
+        return payload["db_head"]
+
+    head = write_history()
+    with historical.owner(store) as guard:
+        observed = guard.observe_readonly()
+        assert observed["head"] == head and observed["entries"] == family.entries
+
+    # Matching journal evidence must not excuse altered materialized bytes.
+    retired = family.negatives[-1]
+    materialized = ledger(store) / "receipts" / (retired["record_id"] + ".json")
+    write(materialized, materialized.read_bytes() + b"\n", raw=True)
+    with historical.rejected("RECORD_INVALID"), historical.owner(store) as guard:
+        guard.observe_readonly()
+    write(materialized, {**retired, "result_sha256": "0" * 64})
+    with historical.rejected("RECORD_INVALID"), historical.owner(store) as guard:
+        guard.observe_readonly()
+
+    # Python compares True equal to 1, but their canonical JSON bytes differ.
+    # A committed event must not inherit validation for a different body.
+    write_history(change_committed_type=True)
+    with historical.rejected("INVALID"), historical.owner(store) as guard:
+        guard.observe_readonly()
+
+    retired["result"]["committed_at"] = "2030-01-01T00:00:01.000Z"
+    retired["result_sha256"] = permanent.digest(retired["result"])
+    write_history()
+    with historical.rejected("REFERENCE_MISSING"), historical.owner(store) as guard:
+        guard.observe_readonly()
 
 
 @pytest.mark.parametrize("change", ["missing_negative", "missing_registration", "fork", "same_scope", "wrong_parent", "reserved_ancestor"])

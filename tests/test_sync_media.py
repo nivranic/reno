@@ -18,6 +18,26 @@ from reno.sync_media import MediaStore
 from reno.sync_protocol import SyncError
 
 
+def test_entry_name_preserves_control_character_and_separator_boundaries():
+    for name in ("防水.json", "e\u0301.txt", "report\u0085draft", "name.with.dots"):
+        assert sync_media._entry_name(name) is name
+
+    forbidden = "/\\:" + "".join(map(chr, range(32))) + "\x7f"
+    for name in ("", ".", "..", *(f"a{character}b" for character in forbidden)):
+        with pytest.raises(SyncError) as error:
+            sync_media._entry_name(name)
+        assert (error.value.code, error.value.status) == ("SYNC_MEDIA_UNSAFE_PATH", 409)
+
+
+def test_entry_name_keeps_string_subclass_validation():
+    class ControlCharacterName(str):
+        def __iter__(self):
+            return iter("\x1f")
+
+    with pytest.raises(SyncError, match="plain filename"):
+        sync_media._entry_name(ControlCharacterName("regular.json"))
+
+
 def descriptor(data=b"synthetic-video", video_id="BVmedia", **changes):
     return {"video_id": video_id, "sha256": hashlib.sha256(data).hexdigest(),
             "byte_size": len(data), "extension": "mp4", **changes}

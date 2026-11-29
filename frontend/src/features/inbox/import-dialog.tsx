@@ -57,6 +57,10 @@ export function ImportDialog({
   const client = useQueryClient();
   const health = useQuery({ ...healthQuery, enabled: open });
   const cloud = health.data?.node_role === "cloud";
+  const description = cloud
+    ? "B 站和抖音链接先进入云端队列。进度与完成回执可在采集助手查看。"
+    : "提交后可在采集助手查看处理进度。" +
+      (health.data ? "小红书视频请粘贴平台生成的完整分享链接，保留查询参数。" : "");
   const [tab, setTab] = useState<"single" | "batch">("single");
   const [url, setUrl] = useState("");
   const [batch, setBatch] = useState("");
@@ -136,7 +140,7 @@ export function ImportDialog({
       </DialogTrigger>
       <DialogContent
         title="导入视频"
-        description={cloud ? "链接先登记到云端队列，等待家庭节点领取；进度与完成回执可在采集助手查看。" : "链接先加入本地导入队列；下载和处理进度可在采集助手查看。"}
+        description={description}
       >
         <Tabs
           ariaLabel="导入方式"
@@ -162,7 +166,7 @@ export function ImportDialog({
                 aria-label="视频链接"
                 autoFocus={typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}
                 inputMode="url"
-                placeholder="粘贴 B站 / 抖音 视频链接"
+                placeholder={cloud ? "粘贴 B 站或抖音视频链接" : "粘贴视频链接"}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 className="min-w-0 flex-1 max-md:h-11"
@@ -202,7 +206,7 @@ export function ImportDialog({
             <Textarea
               aria-label="批量链接"
               rows={6}
-              placeholder={"一行一条 http(s) 链接(B站/抖音可混合),最多 200 条\n例如:\nhttps://www.bilibili.com/video/BVxxxx\nhttps://v.douyin.com/xxxx/"}
+              placeholder={"一行一条 http(s) 链接，最多 200 条\n例如\nhttps://www.bilibili.com/video/BVxxxx\nhttps://v.douyin.com/xxxx/"}
               value={batch}
               onChange={(e) => setBatch(e.target.value)}
               className="font-mono text-[12.5px]"

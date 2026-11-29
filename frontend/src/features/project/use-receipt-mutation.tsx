@@ -9,8 +9,9 @@ import { forgetPersonalRequest, readPersonalRequest, rememberPersonalRequest } f
 
 type RequestOwner = { scope: string; epoch: number; owner?: string; draftKey?: string };
 type OwnedRequest<C> = { envelope: MutationEnvelope<C>; owner: RequestOwner };
+type RequestPreparation<C> = (request: MutationEnvelope<C>) => void | Promise<void>;
 type Flight<C> = { request: OwnedRequest<C>; controller: AbortController;
-  registration: ReturnType<typeof registerPersonalMutation> };
+  registration: ReturnType<typeof registerPersonalMutation>; prepare?: RequestPreparation<C> };
 
 /** Copy editor values before assigning an operation ID. Files stay in the
  * current page's memory; no JSON conversion can recover their original bytes. */
@@ -34,9 +35,15 @@ function immutableRequest<C>(envelope: MutationEnvelope<C>): MutationEnvelope<C>
 
 function cancelled() { return new DOMException("原个人记录权限已失效，原请求仍保留", "AbortError"); }
 
+class RequestPreparationError extends Error {
+  constructor(cause: unknown) {
+    super("本次保存未发送，草稿仍保留。可查询原回执或使用同一请求重试。", { cause });
+  }
+}
+
 /** A transport failure is not proof that the write failed. Keep the original
  * immutable envelope for receipt lookup and retry; never silently change IDs. */
-export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, signal?: AbortSignal) => Promise<T>, onSuccess: (result: T) => void, recovery?: { initialRequest?: MutationEnvelope<C> | null; onRequest?: (request: MutationEnvelope<C>) => void; onRejected?: () => void; enabled?: boolean; owner?: string; draftKey?: string }) {
+export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, signal?: AbortSignal) => Promise<T>, onSuccess: (result: T) => void, recovery?: { initialRequest?: MutationEnvelope<C> | null; onRequest?: RequestPreparation<C>; onRejected?: () => void; enabled?: boolean; owner?: string; draftKey?: string; draftOperationId?: () => string | undefined }) {
   const client = useQueryClient(); const access = usePersonalProject();
   const active = useRef(true); const request = useRef<OwnedRequest<C> | null>(null);
   const initialRequest = useRef(recovery?.initialRequest ?? null);
@@ -55,7 +62,7 @@ export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, si
       && latest.capabilities.data?.primary_epoch === owned.owner.epoch
       && limits?.owner === owned.owner.owner && limits?.draftKey === owned.owner.draftKey;
   }, []);
-  const deliverable = (flight?: Flight<C>) => !!flight && request.current === flight.request
+  const deliverable = (flight?: Flight<C>) => !!flight && running.current === flight && request.current === flight.request
     && isOwner(flight.request) && flight.registration.isCurrent();
   const finish = useCallback((flight?: Flight<C>) => {
     if (!flight) return;
@@ -115,7 +122,7 @@ export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, si
     const read = current.current.access.read!;
     const controller = new AbortController(); const registration = registerPersonalMutation(client, read, controller);
     if (!registration.isCurrent()) { registration.release(); controller.abort(); return; }
-    const flight = { request: owned, controller, registration };
+    const flight: Flight<C> = { request: owned, controller, registration, prepare: current.current.recovery?.onRequest };
     running.current = flight; flights.current.add(flight);
     return flight;
   };
@@ -124,6 +131,14 @@ export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, si
   // abort must not let the old attempt settle or release the newer attempt.
   const mutation = useMutation({ mutationFn: async (flight: Flight<C>) => {
     if (!deliverable(flight)) throw cancelled();
+    if (flight.prepare) {
+      try { await flight.prepare(flight.request.envelope); }
+      catch (error) {
+        if (!deliverable(flight)) throw cancelled();
+        throw new RequestPreparationError(error);
+      }
+      if (!deliverable(flight)) throw cancelled();
+    }
     const result = await send(flight.request.envelope, flight.controller.signal);
     if (!deliverable(flight)) throw cancelled();
     return result;
@@ -133,6 +148,14 @@ export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, si
     forget(flight.request); onSuccess(result);
   }, onError: (error, flight) => {
     if (!deliverable(flight) || error instanceof DOMException && error.name === "AbortError") return;
+    if (error instanceof RequestPreparationError) {
+      setReceiptMessage("");
+      return;
+    }
+    if (current.current.recovery?.draftOperationId && error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_REUSED") {
+      setUnknown(true); setReceiptMessage("这份草稿可能已在其他标签页保存，请查询原回执。");
+      return;
+    }
     const ambiguous = error instanceof ApiError ? error.status === 0 || error.status >= 500 : true;
     setUnknown(ambiguous);
     if (!ambiguous) { forget(flight.request); current.current.recovery?.onRejected?.(); }
@@ -169,13 +192,13 @@ export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, si
         } : null;
         setUnknown(true); return;
       }
-      const envelope = immutableRequest({ operation_id: newOperationId(), primary_epoch: primaryEpoch, changes,
+      const envelope = immutableRequest({ operation_id: limits?.draftOperationId?.() ?? newOperationId(), primary_epoch: primaryEpoch, changes,
         ...(baseRevision == null ? {} : { base_revision: baseRevision }) });
       const owned = { envelope, owner: { scope: latest.read.scope, epoch: primaryEpoch, owner: limits?.owner, draftKey: limits?.draftKey } };
       const flight = begin(owned); if (!flight) return;
       try {
         if (limits?.draftKey) rememberPersonalRequest(client, owned.owner.scope, limits.draftKey, envelope);
-        request.current = owned; limits?.onRequest?.(envelope); setUnknown(true); setReceiptMessage("");
+        request.current = owned; setUnknown(true); setReceiptMessage("");
         mutation.mutate(flight);
       } catch (error) { finish(flight); throw error; }
     }, retrySame: () => { if (request.current) sendOwned(request.current); },
@@ -190,8 +213,9 @@ export function useReceiptMutation<T, C>(send: (request: MutationEnvelope<C>, si
 export function MutationNotice({ mutation }: { mutation: { error: Error | null; unknown: boolean; receiptMessage: string; checking: boolean; isPending: boolean; checkReceipt: () => void; retrySame: () => void } }) {
   if (!mutation.error && !mutation.unknown) return null;
   const code = mutation.error instanceof ApiError ? mutation.error.code : undefined;
+  const awaitingConfirmation = mutation.unknown && !(mutation.error instanceof RequestPreparationError);
   return <div role="alert" className="space-y-2 rounded-ctl border border-st-wait-line bg-st-wait-bg p-3 text-[12.5px] text-st-wait">
-    <p>{mutation.unknown ? "尚未收到保存回执，无法确认是否提交；草稿仍保留，请勿重复新建。" : code === "REVISION_CONFLICT" ? "记录已被修改。本次草稿仍保留，请查看最新版本后再决定如何保存。" : mutation.error?.message}</p>
+    <p>{awaitingConfirmation ? "尚未收到保存回执，无法确认是否提交；草稿仍保留，请勿重复新建。" : code === "REVISION_CONFLICT" ? "记录已被修改。本次草稿仍保留，请查看最新版本后再决定如何保存。" : mutation.error?.message}</p>
     {mutation.receiptMessage && <p>{mutation.receiptMessage}</p>}
     {mutation.unknown && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={mutation.checking || mutation.isPending} onClick={mutation.checkReceipt}>查询提交结果</Button><Button size="sm" variant="outline" disabled={mutation.isPending} onClick={mutation.retrySame}>使用同一请求重试</Button></div>}
   </div>;

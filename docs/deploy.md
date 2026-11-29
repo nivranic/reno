@@ -23,26 +23,51 @@ sudo bash deploy/deploy.sh --role cloud --tls-domain reno.example.com \
 
 将示例域名换成自己的公开域名，DNS A/AAAA 必须均能到达该服务器，主机及云平台允许 80/443。须使用完整、同版本的 `deploy/` 目录（包括 nginx 模板），不能只下载单个 shell 文件。`--api-key-file` 可另外指定云端问答使用的 paas key；不配置时仍可纯检索。`RENO_DEPLOY_AUTH_TOKEN` / `RENO_DEPLOY_API_KEY` 环境变量也是输入方式，但经 sudo 时需明确传递；文件方式更容易复用。旧 `--auth-token` / `--api-key` 明文参数现已拒绝。
 
+部署会先私有保存启动版本的 `deploy.sh`、`deploy_support.py`、`tls.sh` 和 Nginx 模板。代码更新后直接读取所选 Git 提交中的四个原始文件，要求工作区对应文件与该提交一致。工具有变化且目标驱动支持同一交接协议时，原参数只交接一次，由捕获在私有目录中的目标驱动继续。目标驱动在调用 helper 前复核安装目录、分支、工作区、HEAD 和工具摘要，配置与归档预检后再次复核，再进入应用安装。交接阶段跳过系统包准备和 Git 更新。工具缺失、协议不兼容或核验失败时会中止，已完成的系统包准备与 Git 更新仍然保留。启动目录可以是目标 checkout 本身，也可以是独立的部署源码目录。工具摘要和交接协议以可信的执行环境和 Git 来源为前提。
+
+退出时，脚本只清理身份仍匹配的临时目录及其中四件工具。临时路径被替换时会保留替换目录中的文件，并报告清理失败。
+
 脚本完成：系统依赖 → clone 到 `/opt/reno` → venv + pip → 前端构建（或 `--dist-tgz` 离线包）→
 `config.local.json`（只写提供的键，保留已有键）→ systemd 服务 `reno`（专用用户、开机自启、
-崩溃自动重启）→ 使用最终有效凭据的健康检查 → 可选 TLS 配置。默认仅监听 `127.0.0.1:8765`；TLS 模式拒绝公开后端监听。`--no-service` 只安装和校验数据库，不启动服务、不配置 TLS、不探测已有端口。
+崩溃自动重启）→ 使用最终有效凭据的健康检查 → 可选 TLS 配置。默认监听 `127.0.0.1:8765`。健康检查按 `--host` 选择本机地址，绑定通配地址时使用同地址族的环回地址。TLS 模式要求后端绑定 `127.0.0.1`。`--no-service` 只安装和校验数据库，不启动服务、不配置 TLS、不探测已有端口。
+
+正常服务部署新建的安装和数据父目录默认由 root 持有，权限为 `0755`。使用已有父目录时，`reno` 服务账户需要能读取数据父目录并遍历安装与数据路径的各级父目录。仅安装模式新建的父目录默认采用 `0700`。
 
 **角色**（`--role`，新库默认 `all`；重跑未指定时保留已有角色）：
 
 - `--role cloud`：云端纯服务面——不起流水线 worker、`/api/import` 只入队等本地同步器、
   `glm-5.3*`（coding plan）模型在 llm 层直接拒绝（配错也打不出去）、`/api/config/model` 403。
   云端的 `--api-key-file` 应配 **paas key** 并在 config.local.json 设 `ask_model` 为非 glm-5.3* 的
-  paas 模型（如 glm-4-flash 档），供 `/ask` 使用；无 key 时 /ask 自动降级纯检索，不会 500。
+  paas 模型（如 glm-4-flash 档），供 `/ask` 使用。密钥为空或只有空白时，`/ask` 直接返回本地检索结果，跳过模型请求和旧模型答案缓存。
   完整分体架构（家庭机推理 + 定时同步）见 `docs/sync-plan.md`。
 - `--role home`：家庭机全功能（现状行为，显式声明用）。
 
 常用变体：
 
 ```bash
-sudo bash deploy/deploy.sh --dist-tgz reno-dist.tgz       # 使用本地构建产物
+sudo bash deploy/deploy.sh --source-commit "$RENO_SOURCE_COMMIT" \
+  --dist-tgz reno-dist.tgz --dist-sha256 "$RENO_DIST_SHA256"
 sudo bash deploy/deploy.sh --role all --import-data reno-data.tgz  # 独立实例首次迁移
 sudo bash deploy/deploy.sh --no-service --skip-deps      # 依赖已具备，仅安装和校验
 ```
+
+给 `--source-commit` 传入构建时记录的完整 Git 提交 ID（40 或 64 个十六进制字符）。首次部署校验克隆得到的分支和提交。更新时校验本次从所选远端分支取得的提交，并以该提交执行快进。若分支已经推进到另一个提交，检查会拒绝继续部署。此时可能已安装系统依赖并执行 Git 拉取或克隆。常规在线流程在 checkout 核验之后才安装应用依赖。两种流程都在 checkout 核验之后解包、写配置、准备数据库和切换服务。
+
+### 离线 Python 依赖
+
+已有系统依赖、前端包和本地 wheel 库时，从所选提交的完整 `deploy/` 目录运行以下命令。
+
+```bash
+bash deploy/deploy.sh --skip-deps --no-service \
+  --source-commit "$RENO_SOURCE_COMMIT" \
+  --dist-tgz reno-dist.tgz --dist-sha256 "$RENO_DIST_SHA256" \
+  --python-bin "$RENO_CPYTHON_PATH" --python-wheelhouse "$RENO_WHEELHOUSE" \
+  --python-lock reno-python-lock.json --python-lock-sha256 "$RENO_PYTHON_LOCK_SHA256"
+```
+
+锁清单使用 `schema` 值 1，记录所选 Git 提交原始 `requirements.txt` 的 SHA-256。`python` 下记录 CPython `version`、`platform`（如 `linux-x86_64`）、内置 `pip_version` 和内置 pip wheel 的 `pip_sha256`。`wheels` 以规范化的包名为键，分别记录 `filename`、`version` 和 `sha256`，包括当前解释器所需的直接和传递依赖。将清单摘要通过独立可信渠道与包一起交付。部署核对的是所提供的摘要，wheel 的上游来源需在制备时核验。目标解释器及其标准库应安装在稳定位置，服务模式下需可由 `reno` 用户读取。
+
+首次安装在克隆之后准备独立环境。现有安装在快进之前从已核定的提交读取 `requirements.txt`，校验工具与依赖，再用校验过的私有 wheel 副本安装。pip 使用本地 wheel 并核对已安装的版本与依赖关系。环境建在最终绝对路径 `$DEST.venvs/` 下，旧 `.venv` 与既有服务使用的环境保留。如果后续步骤失败，已建好的新环境也会保留，路径见部署输出。迁移和手动启动使用输出中的解释器路径，服务模式会把它写入 systemd 单元。需要整条部署命令离线运行时，Git 也须使用已有的本地文件远端。
 
 所有参数见 `--help`。同一数据库版本内可重跑部署命令更新代码和资源；**数据库版本升级需要停写并显式执行 `migrate-db`**，不能把健康检查失败当成可覆盖旧库的理由。当前源码迁移版本为17、同步协议为3；源码版本不代表现用数据库或服务已经升级，实际进度见[产品主方案](plans/2026-09-30-product-evolution.md#1715-排除验收后的剩余实现更新至2026-10-04)。现用实例需单独核对版本及生命周期锁设施，缺设施的旧库按下文「个人域与数据库升级」显式离线初始化后迁移。已有同步对需双端同版本升级并显式刷新schema，不能自动改写原配对或旧请求。
 
@@ -56,12 +81,13 @@ cd <PROJECT_ROOT>
 tar -czf reno-data.tgz data/reno.db media   # 只打包 db + 媒体：dy_cookies.txt、
                                             # db 快照等绝不随包上云（导入端也是白名单）
 cd frontend && npm ci && npm run build && cd ..
-tar -czf reno-dist.tgz -C frontend dist    # 约 1MB，秒传
+python deploy/deploy_support.py pack-dist frontend/dist reno-dist.tgz
 
 scp reno-data.tgz reno-dist.tgz user@server:/tmp/
 ```
 
 要点：
+- 从准备部署的干净工作树构建，记录 `git rev-parse HEAD` 的输出及 Node/npm 版本。构建完成后运行 `pack-dist`，命令会输出归档的 SHA-256。构建目录的相对路径和文件内容相同，使用同一 Python/zlib 版本会得到逐字节相同的归档，文件时间、权限和遍历顺序均可不同。将提交和归档摘要分别设为 `RENO_SOURCE_COMMIT` 和 `RENO_DIST_SHA256`，并按 §2 传入部署命令。脚本在更新代码和安装依赖前预检归档，解包时再次校验实际读取的归档字节。任一次摘要校验失败都会中止，已安装的前端目录会保留。
 - `data/` 只打包 `reno.db`：部署脚本导入端也是白名单（只收 reno.db），
   `dy_cookies.txt`（平台登录态）与 `reno.db.bak-*` 永不上云。
 - `data/`（reno.db）与 `media/`（原片/音频/帧）建议一起迁，时间轴跳转依赖两者；
@@ -94,12 +120,16 @@ sudo systemctl stop reno
 sudo bash deploy/deploy.sh --no-service --role home
 ```
 
-已有旧schema时，`--no-service` 在代码及依赖更新后会因兼容性校验非零退出，保持服务停止。只有核对失败明确来自待迁移版本时，才继续以下显式迁移；依赖、路径或其它失败先修复。`-m reno` 从实际安装目录运行，并指定同一配置文件。以下示例同时给出完整四路径；对缺设施的旧库，`--initialize-storage-offline` 是明确的停写维护操作，先建立锁设施，再在保护内迁移：
+已有旧 schema 时，`--no-service` 在更新代码和依赖后会因兼容性校验退出。核对失败明确来自待迁移版本后，再执行显式迁移。若失败来自依赖或路径，先修复对应问题。从实际安装目录运行 `-m reno` 并指定服务使用的配置文件。使用依赖锁安装时，把示例中的 `RENO_MIGRATION_PYTHON` 设为本次部署输出 `verified offline Python environment` 中的绝对路径。该路径在数据库兼容性校验之前输出。以下示例同时指定四个存储路径，缺少锁设施的旧库在停写期间用 `--initialize-storage-offline` 建立设施并执行受保护迁移。
+
+早期部署提交 `44a5cd3` 创建的库没有 `migration_version`，兼容性校验会报告 schema 0。该版本已用真实 Git 快进、显式迁移和独立备份恢复验证。迁移会保留旧核对决定，缺少内容绑定时将对应冲突标为待核对。 [验收回执](HANDOFF.md#2026-11-28-本地可用版第一阶段)
 
 ```bash
 cd /opt/reno
+# 依赖锁安装时，将下面的值换成本次部署输出的解释器路径。
+RENO_MIGRATION_PYTHON=/opt/reno/.venv/bin/python
 sudo -u reno env RENO_DATA_DIR=/opt/reno/data RENO_CONFIG_FILE=/opt/reno/config.local.json \
-  /opt/reno/.venv/bin/python -m reno migrate-db \
+  "$RENO_MIGRATION_PYTHON" -m reno migrate-db \
   --db /opt/reno/data/reno.db --media /opt/reno/media \
   --reports /opt/reno/data/generated --checkpoints /opt/reno/data/sync-checkpoints \
   --initialize-storage-offline
@@ -109,7 +139,7 @@ sudo -u reno env RENO_DATA_DIR=/opt/reno/data RENO_CONFIG_FILE=/opt/reno/config.
 
 迁移会先产生受保护数据库备份与 `.reno-backup.json` 依赖描述，另保留原有 `.json` 行数/附件清单；SQL迁移失败会回滚，已写出的恢复点或锁设施不会假装一并撤销。清单中的 `attachment_files_copied=false` 表示**清单不是附件副本**，须另行保全附件。设施可用后再运行不带离线初始化标志的 `migrate-db`，当前schema应返回 `changed=false`，不新建备份或catalog；缺设施时，即使是此空操作也会拒绝，不隐式初始化。不要用旧版本直接打开新库，不要删除新表“回退”。
 
-仅在迁移成功、核对输出及备份后启动服务：
+迁移成功并核对输出及备份后，先用 `sudo systemctl show -p ExecStart reno` 检查单元实际启动的解释器。`--no-service` 只安装和校验，服务单元仍使用此前的配置。如果单元缺失或指向旧环境，用同一发布、安装和数据参数重跑正常服务部署入口，去掉 `--no-service`，由部署脚本更新单元并启动。单元已指向为当前发布验证过的解释器时，可直接启动。
 
 ```bash
 sudo systemctl start reno
@@ -138,9 +168,9 @@ sudo systemctl start reno
 4. 恢复对应附件后重新执行 manifest 核对（会清理完整性缓存），并重启服务；知识恢复还须更新 `library_epoch` 并重算引用与缓存，不能回放旧库版本后继续用旧回答缓存。
 5. 需要关闭新功能时，将两个功能开关设为 false，保留全部个人表和附件；回退仅到已验证兼容的应用基线。归档不会删除附件；临时清理仅处理超过配置期限且未被活动上传锁占用的不完整文件。
 
-`judge` 旧快照是全库快照；当前没有安全的知识范围恢复产品入口，不要直接用它覆盖含个人记录的现用库。当前也没有自动切主工具；切主、双实例同步和真实恢复演练见同步计划的未完成门槛。
+恢复旧 `judge` 全库快照会连同个人记录一起回退。知识范围恢复在 Home 使用 `reno home-restore <检查点UUID>` 预览，在 Cloud 使用 `reno sync-restore <检查点ID>` 预览。个人数据切主和生产环境验收见 [同步方案](sync-plan.md#122-尚待真实验收) · [Cloud 知识恢复](#55-受控知识恢复与显式续传p03)。
 
-本轮已在临时人工库验证决定历史、回执、附件一致性、缺文件和等长损坏的恢复边界（`tests/test_personal_restore.py`）；未对真实用户数据库或云端生产实例执行恢复。
+人工库回归覆盖决定历史、回执、附件一致性、缺文件和等长损坏。本机真实数据库及附件的只读快照已在普通 Windows 的隔离副本上完成受保护备份与恢复演练。现用实例的维护切换和生产灾备仍需在目标环境验收。 [测试用例](../tests/test_personal_restore.py) · [演练回执](HANDOFF.md#2026-11-28-本地可用版第一阶段)
 
 ### 4.3 知识回填和选定视频重跑
 
@@ -256,7 +286,7 @@ python -m reno reconciliation --scope all --markdown
 
 ### 5.5 受控知识恢复与显式续传（P03）
 
-P03 始于 schema 8，当前 schema 9 兼容这些恢复操作；工程实现及隔离恢复链路已完成，合同与验证边界见[同步方案 §13.14–13.15](sync-plan.md#1314-p03-恢复与显式续传合同)。两端同版本升级并显式刷新配对合同后才可同步。恢复入口仅在接收方本机 CLI 提供，浏览器展示状态。
+P03 始于数据库 schema 8。当前数据库为 schema 17，知识归档写入 schema 9，读取兼容 schema 7 和 9。两端同版本升级并显式刷新配对合同后才可同步。恢复入口仅在接收方本机 CLI 提供，浏览器展示状态。 [同步方案 §13.14–13.15](sync-plan.md#1314-p03-恢复与显式续传合同)
 
 ```text
 python -m reno sync-recovery-status

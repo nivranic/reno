@@ -400,7 +400,13 @@ def _read_identity_source(database, directory):
                         _fail("MEMBERSHIP_TEMP_UNSAFE")
                     copied = temporary / "identity.db"
                     _copy_identity_file(directory, database.name, copied, before[""])
-                    _copy_identity_file(directory, database.name + "-wal", copied.with_name("identity.db-wal"), wal)
+                    try:
+                        _copy_identity_file(directory, database.name + "-wal", copied.with_name("identity.db-wal"), wal)
+                    except FileNotFoundError:
+                        # A last-writer checkpoint can remove a previously observed WAL.
+                        if _source_state(directory, database.name) == before:
+                            raise
+                        _fail("MEMBERSHIP_SOURCE_CHANGED")
                     if _source_state(directory, database.name) != before:
                         _fail("MEMBERSHIP_SOURCE_CHANGED")
                     result = _query_identity(copied, immutable=False)

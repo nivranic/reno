@@ -14,7 +14,7 @@ export function ProjectContextBar({ value, onChange }: { value?: ReadingContext;
   return <ProjectContextBarView key={access.scope} value={value} onChange={onChange} access={access} />;
 }
 function ProjectContextBarView({ value, onChange, access }: { value?: ReadingContext; onChange: (next: ReadingContext) => void; access: ReturnType<typeof usePersonalProject> }) {
-  const { project, capabilities, writable, reason, scope } = access;
+  const { project, capabilities, readable, checkingReadAccess, writable, reason, scope } = access;
   const qc = useQueryClient();
   const currentProject = project.data?.project;
   const [open, setOpen] = useState(false);
@@ -32,7 +32,7 @@ function ProjectContextBarView({ value, onChange, access }: { value?: ReadingCon
   const useOnce = () => { onChange({ ...(currentProject ? { project_id: currentProject.project_id, context_revision: baseRevision } : {}), context_snapshot: { ...draft } }); clear(); setOpen(false); };
   return <section className="mb-3 rounded-panel border border-line bg-surface p-3 text-[12px]">
     <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 text-ink-2">本次使用：{conditionsText(value?.context_snapshot ?? {})}</p>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>调整本次条件</Button>
+      <Button size="sm" variant="ghost" disabled={checkingReadAccess || (readable && project.isPending)} onClick={() => setOpen(true)}>调整本次条件</Button>
       {currentProject && <Button size="sm" variant="ghost" onClick={() => onChange({ project_id: currentProject.project_id, context_revision: currentProject.revision, context_snapshot: { ...currentProject.profile.conditions } })}>使用项目条件</Button>}
     </div>
     <p className="mt-1 text-muted">条件可留空。只改本次不会修改项目；已有结果保留生成时的条件。{!currentProject && !project.isPending ? ` ${reason}` : ""} <Link className="text-acc hover:underline" to="/project">我的装修</Link></p>

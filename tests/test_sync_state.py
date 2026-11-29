@@ -6,6 +6,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import uuid
 
@@ -194,6 +195,92 @@ def test_state_size_depth_and_nodes_are_bounded(store, monkeypatch):
         with pytest.raises(SyncError):
             store.update(changes)
     assert store.read() == old
+
+
+@pytest.fixture()
+def json_encoding_paths(monkeypatch):
+    paths = []
+    original = json.JSONEncoder.iterencode
+
+    def observed(self, value, _one_shot=False):
+        paths.append(_one_shot)
+        return original(self, value, _one_shot=_one_shot)
+
+    monkeypatch.setattr(json.JSONEncoder, "iterencode", observed)
+    return paths
+
+
+def test_decode_bounded_small_record_keeps_canonical_bytes(json_encoding_paths):
+    value = {"z": ["青砖🧱", '\x00\n\t"\\', -0.0, 5e-324, 1.7976931348623157e308,
+                   123456789012345678901234567890, False], "a": {"z": True, "a": None}}
+    records = r'["青砖🧱","\u0000\n\t\"\\",-0.0,5e-324,1.7976931348623157e+308,123456789012345678901234567890,false]'
+    raw = f'{{"z":{records},"a":{{"z":true,"a":null}}}}'.encode("utf-8")
+    expected = f'{{"a":{{"a":null,"z":true}},"z":{records}}}'.encode("utf-8")
+    assert sync_state._bounded(value, maximum=1024) == expected
+    assert sync_state._decode_bounded(raw, maximum=1024) == (value, expected)
+    assert json_encoding_paths == [False, True]
+
+
+def test_decode_bounded_checks_the_actual_utf8_limit_when_streaming(json_encoding_paths):
+    value = {"a": "砖🧱\n"}
+    expected = r'{"a":"砖🧱\n"}'.encode("utf-8")
+    assert sync_state._decode_bounded(expected, maximum=len(expected)) == (value, expected)
+    with pytest.raises(SyncError) as error:
+        sync_state._decode_bounded(expected, maximum=len(expected) - 1)
+    assert error.value.code == "INVALID_SYNC_STATE"
+    assert json_encoding_paths == [False, False]
+
+
+def test_decode_bounded_streams_above_the_one_shot_bound(json_encoding_paths):
+    text = "a" * 11_000
+    raw = f'["{text}"]'.encode("ascii")
+    assert sync_state._decode_bounded(raw, maximum=70_000) == ([text], raw)
+    assert json_encoding_paths == [False]
+
+
+def test_bounded_json_validates_structure_before_encoding(json_encoding_paths):
+    value = {"a": [1]}
+    raw = b'{"a":[1]}'
+    assert sync_state._bounded(value, maximum=64, nodes=4, depth=2) == raw
+    assert sync_state._decode_bounded(raw, maximum=64, nodes=4, depth=2) == (value, raw)
+    for limits in ({"nodes": 3, "depth": 2}, {"nodes": 4, "depth": 1}):
+        with pytest.raises(SyncError) as error:
+            sync_state._bounded(value, maximum=64, **limits)
+        assert error.value.code == "INVALID_SYNC_STATE"
+        with pytest.raises(SyncError) as error:
+            sync_state._decode_bounded(raw, maximum=64, **limits)
+        assert error.value.code == "INVALID_SYNC_STATE"
+    for malformed in ((1,), {1: "a"}, float("inf"), float("nan")):
+        with pytest.raises(SyncError) as error:
+            sync_state._bounded(malformed, maximum=64)
+        assert error.value.code == "INVALID_SYNC_STATE"
+    assert json_encoding_paths == [False, True]
+
+
+def test_bounded_json_keeps_streaming_conversion_error_order(json_encoding_paths):
+    previous = sys.get_int_max_str_digits()
+    threshold = sys.int_info.str_digits_check_threshold
+    try:
+        sys.set_int_max_str_digits(threshold)
+        large_integer = 10 ** threshold
+        with pytest.raises(UnicodeEncodeError):
+            sync_state._bounded(["\ud800", large_integer], maximum=4096)
+        with pytest.raises(ValueError) as error:
+            sync_state._bounded([large_integer, "\ud800"], maximum=4096)
+        assert type(error.value) is ValueError
+        raw = br'["\ud800",1' + b"0" * threshold + b"]"
+        with pytest.raises(ValueError) as error:
+            sync_state._decode_bounded(raw, maximum=4096)
+        assert type(error.value) is ValueError
+    finally:
+        sys.set_int_max_str_digits(previous)
+    assert json_encoding_paths == [False, False]
+
+
+def test_decode_bounded_preserves_unicode_encoding_error(json_encoding_paths):
+    with pytest.raises(UnicodeEncodeError):
+        sync_state._decode_bounded(br'["\ud800",123456789012345678901234567890]', maximum=4096)
+    assert json_encoding_paths == [True, False]
 
 
 def test_real_process_exclusion_and_release(store):

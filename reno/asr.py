@@ -3,7 +3,7 @@
 import os
 import time
 
-from . import config, db
+from . import config, db, media
 
 _model = None
 
@@ -26,9 +26,11 @@ def run(con, video_id: str) -> dict:
     files = _json.loads(asset["files_json"])
     wav = config.AUDIO / video_id / "audio16k.wav"
     t0 = time.time()
+    # Array input keeps decoding on FFmpeg even when PyAV changes its open API.
+    audio = media.decode_audio(wav)
     model = _get_model()
-    segments, info = model.transcribe(str(wav), language="zh", vad_filter=True,
-                                      beam_size=5, condition_on_previous_text=False)
+    segments, _ = model.transcribe(audio, language="zh", vad_filter=True,
+                                   beam_size=5, condition_on_previous_text=False)
     segs = []
     dur = asset["duration_ms"] or 1
     for i, s in enumerate(segments):

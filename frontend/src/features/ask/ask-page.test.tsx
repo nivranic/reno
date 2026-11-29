@@ -46,6 +46,27 @@ describe("AskPage", () => {
     expect(box).toHaveValue("");
   });
 
+  it("keeps unknown and missing citation times apart from a real start at zero", async () => {
+    const response = makeAsk("防水");
+    const ref = response.refs[0];
+    const legacy = { ...ref, n: 2, video: "BVlegacy", video_title: "旧会话来源" };
+    delete legacy.ms;
+    response.answer = "三个引用 [1][2][3]。";
+    response.refs = [
+      { ...ref, video: "BVuntimed", video_title: "公开页面来源", ms: null },
+      legacy,
+      { ...ref, n: 3, video: "BVzero", video_title: "片头来源", ms: 0 },
+    ];
+    server.use(http.post("/api/ask", () => Response.json(response)));
+    renderWithApp(<AskPage />);
+    await userEvent.setup().type(screen.getByLabelText("问题输入框"), "防水{Enter}");
+
+    const untimed = await screen.findByRole("link", { name: /公开页面来源.*时间未知/ });
+    expect(untimed).toHaveAttribute("href", "/videos/BVuntimed");
+    expect(screen.getByRole("link", { name: /旧会话来源.*时间未知/ })).toHaveAttribute("href", "/videos/BVlegacy");
+    expect(screen.getByRole("link", { name: /片头来源.*00:00/ })).toHaveAttribute("href", "/videos/BVzero?t=0");
+  });
+
   it("passes recent turns as history on a follow-up", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
@@ -73,20 +94,32 @@ describe("AskPage", () => {
     ]);
   });
 
-  it("keeps the question visible and offers retry when the API fails", async () => {
+  it("retries the failed question without discarding an unrelated draft", async () => {
     const user = userEvent.setup();
-    server.use(http.post("/api/ask", () => new Response(null, { status: 500 })));
+    const question = "水电验收注意什么？";
+    const draft = "地暖还需要核对什么？";
+    const bodies: unknown[] = [];
+    server.use(http.post("/api/ask", async ({ request }) => {
+      bodies.push(await request.json());
+      return bodies.length === 1
+        ? new Response(null, { status: 500 })
+        : Response.json(makeAsk(question));
+    }));
     renderWithApp(<AskPage />);
 
     const box = screen.getByLabelText("问题输入框");
-    await user.type(box, "水电验收注意什么？");
+    await user.type(box, question);
     await user.click(screen.getByRole("button", { name: "发送问题" }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/HTTP 500/)).toBeInTheDocument();
-    });
-    // user turn preserved in the thread
-    expect(screen.getByText("水电验收注意什么？")).toBeInTheDocument();
+    await screen.findByText(/HTTP 500/);
+    expect(screen.getByText(question)).toBeInTheDocument();
+    await user.type(box, draft);
+    await user.click(screen.getByRole("button", { name: "重试" }));
+
+    await screen.findByText(/主流做法如下/);
+    expect(bodies).toEqual([{ question, history: [] }, { question, history: [] }]);
+    expect(screen.getAllByText(question)).toHaveLength(1);
+    expect(box).toHaveValue(draft);
   });
 
   it("keeps completed answers and an unsent draft when the route remounts", async () => {

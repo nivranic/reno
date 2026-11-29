@@ -792,8 +792,8 @@ def main(argv=None):
     if args.cmd in ("import", "import-batch", "import-favlist", "run", "judge", "report", "serve", "sync-run"):
         from . import storage_admin, storage_lifecycle
         try:
-            # Enroll before starting a worker. Direct ASGI launch uses the same
-            # explicit setup and a second startup is a read-only admission.
+            # Enroll before starting work. Serve repeats admission in the ASGI
+            # lifespan before that lifespan starts the local queue worker.
             storage_admin.setup()
         except (storage_lifecycle.StorageLifecycleError, OSError, ValueError) as exc:
             print(json.dumps({"code": getattr(exc, "code", "STORAGE_CONFIG_INVALID"),
@@ -885,16 +885,16 @@ def main(argv=None):
 
     if args.cmd == "serve":
         import uvicorn
-        from app.main import app
+        from app.main import create_app
         # resume jobs left pending by a previous run (import threads die with
         # the process) - steps are idempotent/meta-tracked, so this is safe.
         # Cloud nodes must not run the pipeline (docs/sync-plan.md §1).
         from . import worker
         try:
-            if not config.is_cloud():
-                worker.ensure_running()
-            else:
+            start_worker = not config.is_cloud()
+            if not start_worker:
                 print("[serve] node_role=cloud: pipeline worker disabled", flush=True)
+            app = create_app(start_worker=start_worker)
             uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips=proxy_ips)
         finally:
             # Also covers startup failures before ASGI lifespan is entered.

@@ -5,6 +5,7 @@ import SearchPage from "./search-page";
 import { renderWithApp } from "@/test/utils";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
+import { makeSearch } from "@/mocks/fixtures";
 
 describe("SearchPage (MSW-backed)", () => {
   it("searches on submit and highlights tokens", async () => {
@@ -21,6 +22,23 @@ describe("SearchPage (MSW-backed)", () => {
     // deep link carries ms
     const link = document.querySelector<HTMLAnchorElement>('a[href*="/videos/"]');
     expect(link?.getAttribute("href")).toMatch(/\/videos\/BVmock000\?t=\d+/);
+  });
+
+  it("links an untimed result to the source without a seek and still seeks zero", async () => {
+    const row = makeSearch("防水").results[0];
+    server.use(http.get("/api/search", () => HttpResponse.json({ results: [
+      { ...row, id: "untimed", video: "BVuntimed", video_title: "公开页面", ms: null },
+      { ...row, id: "start", video: "BVzero", video_title: "片头", ms: 0 },
+      { ...row, id: "legacy-no-source", claim: "旧版无来源结果", video: null, video_title: "", ms: 0 },
+    ] })));
+    renderWithApp(<SearchPage />);
+
+    const untimed = await screen.findByRole("link", { name: /公开页面.*时间未知/ });
+    expect(untimed).toHaveAttribute("href", "/videos/BVuntimed");
+    expect(screen.getByRole("link", { name: /片头.*00:00\.0/ })).toHaveAttribute("href", "/videos/BVzero?t=0");
+    const withoutSource = screen.getByText("旧版无来源结果").closest("article");
+    expect(withoutSource).toHaveTextContent("无来源");
+    expect(withoutSource).not.toHaveTextContent(/00:00\.0|时间未知/);
   });
 
   it("shows empty state for a query with no results", async () => {

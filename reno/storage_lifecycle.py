@@ -54,6 +54,7 @@ def _path(value):
         _fail("STORAGE_INVALID_PROFILE", 400)
 
 
+@safe._cache_windows_drive_paths
 def _key(path):
     return os.path.normcase(os.path.abspath(os.fspath(path)))
 

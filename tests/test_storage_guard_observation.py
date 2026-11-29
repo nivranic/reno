@@ -1,6 +1,7 @@
 """Guard-local directory observations retain every live lock check."""
 from collections import Counter
 import os
+from pathlib import Path
 import stat
 
 import pytest
@@ -26,6 +27,39 @@ class _ChangedStat:
 
     def __getattr__(self, name):
         return getattr(self._original, name)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive-relative paths")
+def test_windows_path_conversions_follow_the_current_directory_for_relative_paths(tmp_path, monkeypatch):
+    absolute = tmp_path / "record.json"
+    relative = Path("record.json")
+    drive_relative = Path(f"{tmp_path.drive}record.json")
+    entry_path = lifecycle.safe._native_entry_path
+    for name in ("first", "second"):
+        current = tmp_path / name
+        current.mkdir()
+        monkeypatch.chdir(current)
+        selected = current / relative
+        for path in (relative, drive_relative):
+            assert _native(path) == "\\\\?\\" + str(selected)
+            assert lifecycle._key(path) == os.path.normcase(str(selected))
+            assert entry_path(path.parent, path.name) == "\\\\?\\" + str(selected)
+        assert _native(absolute) == "\\\\?\\" + str(absolute)
+        assert lifecycle._key(absolute) == os.path.normcase(str(absolute))
+        assert entry_path(tmp_path, absolute.name) == _native(absolute)
+
+    for base in (tmp_path / "Mixed", tmp_path / "mixed"):
+        assert entry_path(base, "Record.json") == "\\\\?\\" + str(base / "Record.json")
+
+    calls = []
+
+    def supplied_conversion(path):
+        calls.append(path)
+        return "custom native entry"
+
+    monkeypatch.setattr(lifecycle.safe, "_native_path", supplied_conversion)
+    assert entry_path(tmp_path, absolute.name) == "custom native entry"
+    assert calls == [absolute]
 
 
 def test_verify_observes_each_directory_before_and_after_all_lock_markers(tmp_path, monkeypatch):

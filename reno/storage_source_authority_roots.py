@@ -185,8 +185,8 @@ class _Reader:
         self.files.append((directory, name, None if mutable else stream, before, opened, hashlib.sha256(raw).digest()))
         if not decode:
             return raw
-        value = sync_state._decode(raw)
-        if authority._encoded(value) != raw:
+        value, encoded = authority._decode_record(raw)
+        if encoded != raw:
             _fail("RECORD_INVALID")
         return value
 

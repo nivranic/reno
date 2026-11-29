@@ -9,6 +9,7 @@ import uuid
 
 from . import config, db, pipeline, storage_admin, tasks
 from .budget_contract import BudgetDeferred
+from .ingest import ImportMetadataError
 
 _threads = {}
 _guard = threading.Lock()
@@ -243,10 +244,12 @@ def process_pending(max_jobs: int = 0, follow: bool = False, stop_event=None) ->
                 except BudgetDeferred as deferred:
                     # Waiting is neither a failure nor a new logical execution.
                     tasks.defer(job["job_id"], owner_id, deferred, profile=profile)
-                except Exception:
-                    # Processing logs remain local. Never expose exception text
-                    # containing paths, provider URLs or credentials via /tasks.
-                    tasks.finish(job["job_id"], owner_id, error="任务执行失败，请检查处理记录后重试", profile=profile)
+                except Exception as exc:
+                    # Only fixed guidance may cross the task boundary.
+                    error = "任务执行失败，请检查处理记录后重试"
+                    if job["kind"] == "ingest" and isinstance(exc, ImportMetadataError) and exc.retry_hint:
+                        error = exc.retry_hint
+                    tasks.finish(job["job_id"], owner_id, error=error, profile=profile)
                 except BaseException:
                     # A foreground Ctrl+C must not leave a running scope that
                     # blocks future sync scheduling after we release the lease.

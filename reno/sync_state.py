@@ -164,9 +164,10 @@ def _metadata(value):
         _error()
 
 
-def _bounded(value, *, maximum, nodes=None, depth=24):
+def _bounded(value, *, maximum, nodes=None, depth=24, _private_decoded=False):
     remaining = nodes
     stack = [(value, 0)]
+    upper_bound = 0
     while stack:
         item, level = stack.pop()
         if remaining is not None:
@@ -178,19 +179,42 @@ def _bounded(value, *, maximum, nodes=None, depth=24):
         if type(item) is dict:
             if any(type(key) is not str for key in item):
                 _error()
+            if _private_decoded:
+                upper_bound += 2 + 2 * len(item)
             stack.extend((child, level + 1) for pair in item.items() for child in pair)
         elif type(item) is list:
+            if _private_decoded:
+                upper_bound += 2 + len(item)
             stack.extend((child, level + 1) for child in item)
         elif type(item) is str:
             if len(item) > maximum:
                 _error()
+            if _private_decoded:
+                upper_bound += 2 + 6 * len(item)
         elif type(item) is float:
             if not math.isfinite(item):
                 _error()
-        elif item is not None and type(item) not in (bool, int):
+            if _private_decoded:
+                upper_bound += 32
+        elif type(item) is int:
+            # Three bits per digit overestimates the digits, including space for a sign.
+            if _private_decoded:
+                upper_bound += item.bit_length() // 3 + 2
+        elif item is None or type(item) is bool:
+            if _private_decoded:
+                upper_bound += 5
+        else:
             _error()
-    parts, size = [], 0
     encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
+    # Only a private decoded value can be assumed unchanged after this walk.
+    # The streaming encoder checks the actual byte count for caller-owned values.
+    if _private_decoded and upper_bound <= min(maximum, 64 * 1024):
+        try:
+            return encoder.encode(value).encode("utf-8")
+        except ValueError:
+            # Preserve the streaming error order for Unicode and integer conversion failures.
+            pass
+    parts, size = [], 0
     for part in encoder.iterencode(value):
         chunk = part.encode("utf-8")
         size += len(chunk)
@@ -736,6 +760,12 @@ def _unique(pairs):
 def _decode(data):
     return json.loads(data.decode("utf-8"), object_pairs_hook=_unique,
                       parse_constant=lambda _: _error())
+
+
+def _decode_bounded(raw, *, maximum, nodes=None, depth=24):
+    """Return freshly decoded JSON and its bounded canonical encoding."""
+    value = _decode(raw)
+    return value, _bounded(value, maximum=maximum, nodes=nodes, depth=depth, _private_decoded=True)
 
 
 def _observation_stream(directory, name):

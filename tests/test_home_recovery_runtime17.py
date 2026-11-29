@@ -44,6 +44,33 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
+def test_completed_capture_checks_physical_lock_after_state_directory(completed, monkeypatch):
+    with pytest.raises(lifecycle.StorageLifecycleError) as fault, capture(completed) as observed:
+        owner = observed._owner
+        lock = owner.storage_guard._locks[0]
+        marker = lock.directory.path / lifecycle.LOCK_NAME
+        original = owner.directory.verify
+        marker_byte = lifecycle._MARKER[1:2]
+
+        def write_marker_byte(value):
+            with marker.open("r+b", buffering=0) as stream:
+                stream.seek(1)  # The Windows lock covers only byte zero.
+                assert stream.write(value) == 1
+
+        def change_marker():
+            original()
+            write_marker_byte(bytes([marker_byte[0] ^ 1]))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(owner.directory, "verify", change_marker)
+            try:
+                observed._pins.check()
+                pytest.fail("Restore pins accepted the changed storage lock marker")
+            finally:
+                write_marker_byte(marker_byte)
+    assert fault.value.code == "STORAGE_LOCK_INVALID"
+
+
 @pytest.mark.parametrize("method", ["_advance_creation", "_advance_state"])
 def test_detached_successor_dto_cannot_replace_original_completed_proof(completed, method):
     state = deepcopy(completed.store.read())

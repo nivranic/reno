@@ -111,17 +111,18 @@ def test_lifespan_startup_failure_still_stops_existing_worker(service, monkeypat
 def test_cli_serve_always_waits_for_worker_shutdown_after_uvicorn(service, monkeypatch, fails):
     import uvicorn
     events = []
-    stops = [False, True]
+    stops = iter([False, True, True])
     monkeypatch.setattr(worker, "ensure_running", lambda: events.append("start") or True)
 
     def shutdown(timeout=5):
         events.append("stop")
-        return stops.pop(0)
+        return next(stops)
 
-    def run(*args, **kwargs):
-        events.append("server")
-        if fails:
-            raise RuntimeError("controlled server failure")
+    def run(app, **_options):
+        with TestClient(app):
+            events.append("server")
+            if fails:
+                raise RuntimeError("controlled server failure")
 
     monkeypatch.setattr(worker, "stop_running", shutdown)
     monkeypatch.setattr(uvicorn, "run", run)
@@ -130,16 +131,39 @@ def test_cli_serve_always_waits_for_worker_shutdown_after_uvicorn(service, monke
             cli.main(["serve"])
     else:
         assert cli.main(["serve"]) == 0
-    assert events == ["start", "server", "stop", "stop"]
+    assert events == ["start", "server", "stop", "stop", "stop"]
+
+
+def test_cli_serve_failure_before_lifespan_never_starts_worker(service, monkeypatch):
+    import uvicorn
+    events = []
+
+    def run(*_args, **_options):
+        raise RuntimeError("controlled early server failure")
+
+    monkeypatch.setattr(uvicorn, "run", run)
+    monkeypatch.setattr(worker, "ensure_running", lambda: pytest.fail("Worker must wait for lifespan"))
+    monkeypatch.setattr(worker, "stop_running", lambda timeout=5: events.append("stop") or True)
+    with pytest.raises(RuntimeError, match="controlled early server failure"):
+        cli.main(["serve"])
+    assert events == ["stop"]
 
 
 def test_cli_worker_start_failure_also_runs_shutdown(service, monkeypatch):
+    import uvicorn
     events = []
+
     def fail_start():
         events.append("start")
         raise RuntimeError("controlled worker start failure")
+
+    def run(app, **_options):
+        with TestClient(app):
+            pytest.fail("Application startup must fail")
+
+    monkeypatch.setattr(uvicorn, "run", run)
     monkeypatch.setattr(worker, "ensure_running", fail_start)
     monkeypatch.setattr(worker, "stop_running", lambda timeout=5: events.append("stop") or True)
     with pytest.raises(RuntimeError, match="controlled worker start failure"):
         cli.main(["serve"])
-    assert events == ["start", "stop"]
+    assert events == ["start", "stop", "stop"]

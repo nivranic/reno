@@ -8,15 +8,14 @@
 {% if q %}
 <p>{{ results|length }} 条结果</p>
 {% for a in results %}
-<div class="atom-row" onclick="jumpTo('{{ a.evidence_refs[0].video_id if a.evidence_refs else '' }}', {{ a.evidence_refs[0].start_ms if a.evidence_refs else 0 }})">
+{% set evidence = a.evidence_refs[0] if a.evidence_refs else none %}
+{% set element = 'a' if evidence and evidence.video_id else 'div' %}
+<{{ element }} class="atom-row"{% if element == 'a' %} href="/videos/{{ evidence.video_id|urlencode }}{% if evidence.start_ms is not none %}?t={{ evidence.start_ms }}{% endif %}"{% endif %}>
   <span class="badge p-{{a.polarity}}">{{a.polarity}}</span>
   <span class="cat">{{a.category}}·{{a.space}}</span>
   <b>{{a.claim}}</b>
-  <span class="muted">conf={{a.confidence}} · 来源 {{ a.evidence_refs[0].video_id if a.evidence_refs else '?' }}@{{ (a.evidence_refs[0].start_ms//1000 if a.evidence_refs else 0) }}s</span>
-</div>
+  <span class="muted">conf={{a.confidence}} · {% if evidence %}来源 {{ evidence.video_id }}{% if evidence.start_ms is none %} · 时间点未知{% else %}@{{ evidence.start_ms // 1000 }}s{% endif %}{% else %}无来源{% endif %}</span>
+</{{ element }}>
 {% endfor %}
 {% endif %}
-<script>
-function jumpTo(vid, ms){ if(vid) location.href='/videos/'+vid+'?t='+ms; }
-</script>
 {% endblock %}

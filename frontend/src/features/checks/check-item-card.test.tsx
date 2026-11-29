@@ -1,4 +1,4 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { useQuery } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,7 +6,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { renderWithApp } from "@/test/utils";
 import { installPersonalFixtures, projectFixture } from "@/features/project/test-fixtures";
-import { checklistQuery, personalKeys, type Checklist, type CheckItem, type CheckItemInput, type MutationEnvelope } from "@/lib/personal-api";
+import { checklistQuery, personalKeys, type CheckEvent, type Checklist, type CheckInput, type CheckItem, type CheckItemInput, type MutationEnvelope } from "@/lib/personal-api";
 import { CheckItemCard } from "./check-item-card";
 
 const original: CheckItem = {
@@ -23,12 +23,19 @@ const list = (item: CheckItem): Checklist => ({
   revision: 1, state: "active", lifecycle_state: "active", items: [item], progress: { total: 1, complete: 0 },
   created_at: "2026-09-30T00:00:00Z", updated_at: "2026-09-30T00:00:00Z",
 });
+function savedCheck(item: CheckItem, body: MutationEnvelope<CheckInput>) {
+  const checkedAt = "2026-09-30T09:00:00Z";
+  const check: CheckEvent = { ...body.changes, result: body.changes.result ?? null, check_id: "one-record",
+    item_revision: item.revision, commit_seq: 1, created_at: checkedAt, checked_at: checkedAt };
+  const updated = { ...item, checks: [check], current_check: check, current_result: check.result ?? "unchecked" };
+  return { check, item: updated, checklist: list(updated), operation_id: body.operation_id };
+}
 function LiveItem() {
   const query = useQuery(checklistQuery(original.instance_id));
   if (!query.data) return null;
   return <CheckItemCard item={query.data.checklist.items[0]} checklist={query.data.checklist} libraryId="cas-test-library" epoch={1} writable uploadable />;
 }
-beforeEach(() => { installPersonalFixtures(); sessionStorage.clear(); });
+beforeEach(() => { installPersonalFixtures(); sessionStorage.clear(); localStorage.clear(); });
 
 it("keeps the edit revision across a background refresh and only rebases after explicit review", async () => {
   let current = structuredClone(original);
@@ -90,4 +97,143 @@ it("keeps the edit dialog mounted while a write receipt is unknown", async () =>
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "查询提交结果" })).toBeEnabled();
+});
+
+it("restores an unconfirmed request after tab storage is lost and clears the backup after its original receipt", async () => {
+  const writes: MutationEnvelope<CheckInput>[] = [];
+  const receiptReads: string[] = [];
+  let current = structuredClone(original);
+  let saved: ReturnType<typeof savedCheck> | undefined;
+  server.use(
+    http.get(`/api/checklists/${original.instance_id}`, () => HttpResponse.json({ checklist: list(current) })),
+    http.post(`/api/checklist-items/${original.item_id}/checks`, async ({ request }) => {
+      const body = await request.json() as MutationEnvelope<CheckInput>;
+      writes.push(body);
+      if (saved) {
+        if (body.operation_id !== saved.operation_id) return HttpResponse.json({ detail: "原请求已变化" }, { status: 409 });
+        return HttpResponse.json(saved);
+      }
+      saved = savedCheck(current, body);
+      current = saved.item;
+      return HttpResponse.error();
+    }),
+    http.get("/api/operations/:id", ({ params }) => {
+      receiptReads.push(String(params.id));
+      return HttpResponse.json({ detail: "暂未查到回执" }, { status: 404 });
+    }),
+  );
+
+  const user = userEvent.setup();
+  const first = renderWithApp(<LiveItem />);
+  await screen.findByRole("button", { name: "修订本项" });
+  await user.click(screen.getByText("填写核对、整改或复检记录", { exact: true }));
+  await user.type(screen.getByLabelText("记录说明"), "浏览器退出前的现场说明");
+  await user.type(screen.getByLabelText("现场观察"), "表面仍有渗水痕迹");
+  await user.click(screen.getByRole("button", { name: "保存本次记录" }));
+  await screen.findByText(/尚未收到保存回执/);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ primary_epoch: 1, base_revision: 1, changes: {
+    note: "浏览器退出前的现场说明", measurements: [expect.objectContaining({ value: "表面仍有渗水痕迹" })],
+  } });
+  expect(writes[0].operation_id).toMatch(/^[0-9a-f-]{36}$/);
+  first.unmount();
+  sessionStorage.clear();
+
+  const second = renderWithApp(<LiveItem />); // Fresh QueryClient with only the browser's durable state.
+  await user.click(await screen.findByRole("button", { name: /^恢复现场草稿$/ }));
+  await screen.findByText(/尚未收到保存回执/);
+  expect(screen.getByLabelText("记录说明")).toHaveValue("浏览器退出前的现场说明");
+  expect(screen.getByLabelText("现场观察")).toHaveValue("表面仍有渗水痕迹");
+  expect(screen.getByRole("button", { name: "保存本次记录" })).toBeDisabled();
+  expect(writes).toHaveLength(1);
+  expect(receiptReads).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "查询提交结果" }));
+  await screen.findByText(/尚未查到回执/);
+  expect(receiptReads).toEqual([writes[0].operation_id]);
+  expect(writes).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "使用同一请求重试" }));
+  await screen.findByText("已收到保存回执，历史与当前结果已更新。", { exact: true });
+  expect(writes).toEqual([writes[0], writes[0]]);
+  expect(current.checks).toHaveLength(1);
+  second.unmount();
+  sessionStorage.clear();
+
+  renderWithApp(<LiveItem />);
+  await screen.findByRole("button", { name: "修订本项" });
+  expect(screen.queryByRole("button", { name: /恢复现场草稿/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/尚未收到保存回执/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText("记录说明")).toHaveValue("");
+  expect(writes).toHaveLength(2);
+});
+
+it("uses one operation ID when two fresh tabs restore the same unsent field draft", async () => {
+  const writes: MutationEnvelope<CheckInput>[] = [];
+  const receiptReads: string[] = [];
+  let saved: ReturnType<typeof savedCheck> | undefined;
+  server.use(
+    http.get(`/api/checklists/${original.instance_id}`, () => HttpResponse.json({ checklist: saved?.checklist ?? list(original) })),
+    http.post(`/api/checklist-items/${original.item_id}/checks`, async ({ request }) => {
+      const body = await request.json() as MutationEnvelope<CheckInput>;
+      writes.push(body);
+      if (saved) return HttpResponse.json({ detail: "同一编号已有不同内容", code: "IDEMPOTENCY_KEY_REUSED" }, { status: 409 });
+      saved = savedCheck(original, body);
+      return HttpResponse.error();
+    }),
+    http.get("/api/operations/:id", ({ params }) => {
+      receiptReads.push(String(params.id));
+      return saved && params.id === saved.operation_id
+        ? HttpResponse.json({ operation_id: params.id, response: saved })
+        : HttpResponse.json({ detail: "尚未查到回执" }, { status: 404 });
+    }),
+  );
+
+  const clock = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(clock);
+  try {
+    const user = userEvent.setup();
+    const open = async (card: ReturnType<typeof within>) => {
+      const observation = card.getByLabelText("现场观察");
+      if (!(observation.closest("details")?.open)) await user.click(card.getByText("填写核对、整改或复检记录", { exact: true }));
+    };
+    const seed = renderWithApp(<LiveItem />);
+    const seedCard = within(seed.container);
+    await seedCard.findByRole("button", { name: "修订本项" });
+    await open(seedCard);
+    await user.type(seedCard.getByLabelText("现场观察"), "同一份待核对的观察");
+    seed.unmount();
+    sessionStorage.clear();
+
+    const first = renderWithApp(<LiveItem />);
+    const firstCard = within(first.container);
+    await user.click(await firstCard.findByRole("button", { name: /^恢复现场草稿$/ }));
+    await open(firstCard);
+    sessionStorage.clear();
+    const second = renderWithApp(<LiveItem />);
+    const secondCard = within(second.container);
+    await user.click(await secondCard.findByRole("button", { name: /^恢复现场草稿$/ }));
+    await open(secondCard);
+    expect(writes).toHaveLength(0);
+    await user.click(firstCard.getByRole("button", { name: "保存本次记录" }));
+    await firstCard.findByText(/尚未收到保存回执/);
+
+    vi.setSystemTime(clock + 5000); // Each tab supplies its own default observation time.
+    await user.click(secondCard.getByRole("button", { name: "保存本次记录" }));
+    const query = await secondCard.findByRole("button", { name: "查询提交结果" });
+    await waitFor(() => expect(writes).toHaveLength(2));
+    await waitFor(() => expect(query).toBeEnabled());
+    expect(writes[1].operation_id).toBe(writes[0].operation_id);
+    expect(writes[1].changes.measurements[0].measured_at).not.toBe(writes[0].changes.measurements[0].measured_at);
+    expect(secondCard.getByRole("button", { name: "保存本次记录" })).toBeDisabled();
+    expect(receiptReads).toEqual([]);
+    await user.click(query);
+    await waitFor(() => expect(secondCard.queryByRole("button", { name: "查询提交结果" })).not.toBeInTheDocument());
+    expect(secondCard.getByLabelText("现场观察")).toHaveValue("");
+    expect(receiptReads).toEqual([writes[0].operation_id]);
+    expect(writes).toHaveLength(2);
+    expect(saved?.item.checks).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

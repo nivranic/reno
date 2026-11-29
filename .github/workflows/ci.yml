@@ -34,7 +34,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           NGINX_TEST_BINARY: /usr/sbin/nginx
           OPENSSL_TEST_BINARY: /usr/bin/openssl
-        run: python -m pytest -q --basetemp="$RUNNER_TEMP/reno-backend-pytest"
+        run: python -m pytest -q --basetemp="$RUNNER_TEMP/reno-backend-pytest" --junitxml="$RUNNER_TEMP/reno-backend-pytest.xml"
       - name: verify server boots
         run: |
           python -m reno init-db
@@ -42,6 +42,13 @@ jobs:
           sleep 4
           curl -fsS http://127.0.0.1:8901/api/health
           curl -fsS -o /dev/null http://127.0.0.1:8901/
+      - name: publish backend pytest report
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-pytest-report
+          path: ${{ runner.temp }}/reno-backend-pytest.xml
+          if-no-files-found: ignore
 
   frontend:
     runs-on: ubuntu-latest

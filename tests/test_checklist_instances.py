@@ -1,9 +1,11 @@
 """Field checks preserve observations while enforcing versioned criteria."""
 import json
 import hashlib
+from datetime import datetime, timedelta, timezone
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
 from reno import config, db, personal
 from reno import checklists
@@ -89,7 +91,19 @@ def test_fail_remediation_reinspection_and_void_keep_history(project):
     with pytest.raises(personal.PersonalError, match="作废") as err:
         checklists.append_check(item["item_id"], {**request, "operation_id": str(uuid.uuid4())})
     assert err.value.code == "ALREADY_VOIDED"
-    assert failed["check"]["check_id"] in {c["check_id"] for c in read(instance)["items"][0]["checks"]}
+    before = read(instance)
+    invalid_void = envelope({"record_kind": "void", "supersedes_check_id": voided[0]["check"]["check_id"],
+                             "note": "尝试作废已有作废记录"}, 1)
+    with pytest.raises(personal.PersonalError, match="只能作废同一项、同一版本的检查或整改") as err:
+        checklists.append_check(item["item_id"], invalid_void)
+    assert err.value.status == 400 and err.value.code == "INVALID_REQUEST"
+    con = db.connect()
+    try:
+        assert personal.receipt(con, invalid_void["operation_id"]) is None
+    finally:
+        con.close()
+    assert read(instance) == before
+    assert failed["check"]["check_id"] in {c["check_id"] for c in before["items"][0]["checks"]}
 
 
 def test_same_observation_time_uses_commit_sequence_and_item_revision_resets(project):
@@ -170,11 +184,11 @@ def test_archived_list_rejects_new_facts_until_explicit_revisioned_restore(proje
     assert observe(item)["checklist"]["state"] == "completed"
 
 
-def standard(project):
+def standard(project, **extra):
     return personal.create_source(project, envelope({"title": "人工验收标准样例", "source_type": "standard_record",
         "publisher": "测试机构", "document_no": "QA-1", "edition": "2026", "locator": "3.1", "excerpt": "管根封闭前留存照片",
         "scope": {"空间": "卫生间"}, "verification_state": "user_checked", "validity": "current",
-        "checked_at": "2026-01-01T00:00:00Z", "check_note": "人工样例，不能作为现实工程依据"}))[0]["source"]
+        "checked_at": "2026-01-01T00:00:00Z", "check_note": "人工样例，不能作为现实工程依据", **extra}))[0]["source"]
 
 
 def test_source_change_invalidates_completion_without_changing_old_facts(project):
@@ -192,6 +206,63 @@ def test_source_change_invalidates_completion_without_changing_old_facts(project
     with pytest.raises(personal.PersonalError) as err:
         observe(item)
     assert err.value.code == "CRITERIA_INCOMPLETE"
+
+
+def test_source_expiry_reopens_checklist_without_a_source_edit(project, monkeypatch):
+    from app.main import create_app
+
+    now = datetime(2026, 1, 2, 23, 59, 59, tzinfo=timezone.utc)
+
+    class ChecklistClock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(checklists, "datetime", ChecklistClock)
+    source = standard(project, valid_to=now.date().isoformat())
+    ref = {"target_kind": "source", "target_id": source["source_id"],
+           "target_fingerprint": source["target_fingerprint"]}
+    instance = create(project, requirement(basis_kind="standard_clause", refs=[ref]))
+    item = instance["items"][0]
+    checklist_path = f"/api/checklists/{instance['instance_id']}"
+    check_path = f"/api/checklist-items/{item['item_id']}/checks"
+    changes = {"record_kind": "inspection", "result": "pass", "criteria_snapshot_hash": item["criteria_snapshot_hash"],
+               "measurements": [{"key": "photo_note", "value": "留有管根照片"}], "checked_at": now.isoformat()}
+
+    with TestClient(create_app()) as client:
+        response = client.post(check_path, json=envelope(changes, item["revision"]))
+        assert response.status_code == 201, response.text
+        passed = response.json()
+        assert passed["checklist"]["state"] == "completed"
+        assert passed["checklist"]["progress"] == {"total": 1, "complete": 1}
+
+        now += timedelta(seconds=1)
+        current = client.get(checklist_path).raise_for_status().json()["checklist"]
+        current_item = current["items"][0]
+        assert current["state"] == "active" and current["progress"] == {"total": 1, "complete": 0}
+        assert current_item["current_result"] == "pass" and current_item["needs_recheck"]
+        assert current_item["refs"] == passed["item"]["refs"]
+        assert current_item["refs"][0]["binding_status"] == "active"
+        assert current_item["checks"] == passed["item"]["checks"]
+        assert not current_item["pass_eligibility"]["allowed"]
+
+        changes["checked_at"] = now.isoformat()
+        denied = envelope(changes, item["revision"])
+        response = client.post(check_path, json=denied)
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "CRITERIA_INCOMPLETE"
+        assert "资料不在有效日期范围内" in response.json()["detail"]
+        assert client.get(f"/api/operations/{denied['operation_id']}").status_code == 404
+        assert client.get(checklist_path).raise_for_status().json()["checklist"] == current
+
+        observation = {**changes, "result": "unable_to_verify", "note": "有效期已结束，保留现场观察"}
+        response = client.post(check_path, json=envelope(observation, item["revision"]))
+        assert response.status_code == 201, response.text
+        recorded = response.json()["item"]
+        assert recorded["current_result"] == "unable_to_verify"
+        assert recorded["checks"][:1] == passed["item"]["checks"]
+        assert len(recorded["checks"]) == 2
+        assert recorded["checks"][-1]["note"] == observation["note"]
 
 
 def test_source_scope_unknown_or_mismatched_cannot_be_marked_pass(project):

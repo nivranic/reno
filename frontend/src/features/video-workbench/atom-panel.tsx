@@ -1,10 +1,9 @@
 /** Atom knowledge panel: claims, params, and their evidence chips.
- * Clicking a chip selects that specific evidence + locates to its ms; card
- * body click locates to the atom's first evidence. Atoms with no evidence
- * are shown honestly and cannot fake a jump. */
+ * Clicking a chip selects that specific evidence; the card selects its first
+ * evidence. Only evidence with a known timestamp can seek playback. */
 import { useMemo, useState } from "react";
 import { Link2Off } from "lucide-react";
-import type { WorkbenchAtom } from "@/lib/api-types";
+import type { AtomEvidence, WorkbenchAtom } from "@/lib/api-types";
 import { fmtMs } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { PolarityBadge, AtomStatusBadge } from "@/components/shared/status-badge";
@@ -22,6 +21,14 @@ export function AtomPanel({ atoms, className }: { atoms: WorkbenchAtom[]; classN
   const [sortBy, setSortBy] = useState<"time" | "confidence">("time");
   const [polarity, setPolarity] = useState("");
   const [text, setText] = useState("");
+
+  const select = (atomId: string, evidence?: AtomEvidence) => {
+    if (evidence?.ms == null) {
+      store.getState().selectEvidence(atomId, evidence?.id ?? null);
+    } else {
+      store.getState().locate(evidence.ms, { atomId, evId: evidence.id });
+    }
+  };
 
   const sorted = useMemo(() => {
     const withMs = atoms.filter(
@@ -85,17 +92,8 @@ export function AtomPanel({ atoms, className }: { atoms: WorkbenchAtom[]; classN
             key={a.id}
             atom={a}
             selected={a.id === selectedAtomId}
-            onSelect={() => {
-              if (a.evidence.length === 0) {
-                store.getState().selectEvidence(a.id, null);
-                return;
-              }
-              store.getState().locate(a.evidence[0].ms, { atomId: a.id, evId: a.evidence[0].id });
-            }}
-            onEvClick={(evId) => {
-              const ev = a.evidence.find((e) => e.id === evId);
-              if (ev) store.getState().locate(ev.ms, { atomId: a.id, evId: ev.id });
-            }}
+            onSelect={() => select(a.id, a.evidence[0])}
+            onEvClick={(evidence) => select(a.id, evidence)}
           />
         ))}
       </div>
@@ -112,7 +110,7 @@ function AtomCard({
   atom: WorkbenchAtom;
   selected: boolean;
   onSelect: () => void;
-  onEvClick: (evId: string) => void;
+  onEvClick: (evidence: AtomEvidence) => void;
 }) {
   return (
     <article
@@ -160,12 +158,12 @@ function AtomCard({
                 title={e.text?.slice(0, 80) ?? ""}
                 onClick={(ev) => {
                   ev.stopPropagation();
-                  onEvClick(e.id);
+                  onEvClick(e);
                 }}
                 className="inline-flex cursor-pointer items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-2 transition-colors hover:border-acc hover:text-acc"
               >
                 <ModalityTag mod={e.mod} size="sm" />
-                <span className="font-mono tabular-nums">{fmtMs(e.ms)}</span>
+                <span className="font-mono tabular-nums">{e.ms == null ? "时间未知" : fmtMs(e.ms)}</span>
               </button>
             ))}
           </div>

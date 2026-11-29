@@ -224,6 +224,46 @@ def test_short_commit_check_does_not_rehash_or_export_state_in_a_writer(complete
                 _ = held.state_images
 
 
+def test_short_commit_reports_lock_damage_before_cancellation_callback(profile, monkeypatch):
+    require_guard = lifecycle.require_guard
+    injected = False
+    callback_calls = 0
+
+    def check_cancelled():
+        nonlocal callback_calls
+        if injected:
+            callback_calls += 1
+            raise RuntimeError("Cancellation after lock marker changed")
+
+    with lifecycle.shared(profile) as guard, roots.capture_locked(profile, check_cancelled=check_cancelled) as held:
+        marker = guard._locks[-1].directory.path / lifecycle.LOCK_NAME
+        marker_byte = lifecycle._MARKER[1:2]
+
+        def write_marker(value):
+            with marker.open("r+b", buffering=0) as stream:
+                stream.seek(1)  # The Windows lock covers byte zero.
+                assert stream.write(value) == 1
+
+        def change_marker_after_guard(*args, **kwargs):
+            nonlocal injected
+            current = require_guard(*args, **kwargs)
+            if not injected:
+                write_marker(bytes([marker_byte[0] ^ 1]))
+                injected = True
+            return current
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(lifecycle, "require_guard", change_marker_after_guard)
+            try:
+                with pytest.raises(lifecycle.StorageLifecycleError) as raised:
+                    held.verify_for_commit()
+                assert raised.value.code == "STORAGE_LOCK_INVALID"
+                assert injected and callback_calls == 0
+            finally:
+                write_marker(marker_byte)
+                injected = False
+
+
 def test_copied_raw_sha_mismatch_is_rejected_instead_of_trusting_a_descriptor(completed):
     value, _intent, _receipt, _path, _marker = completed
     _projection, records = captured(value.profile)

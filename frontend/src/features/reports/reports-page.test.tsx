@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
@@ -85,16 +85,48 @@ describe("ReportsPage maintenance", () => {
     expect(screen.queryByText(/当前可见关联无待更新项/)).not.toBeInTheDocument();
   });
 
-  it("does not present a cached matching summary as confirmed after metadata refresh fails", async () => {
-    server.use(http.get("/api/reports/meta", () => Response.json({ reports: { checklist: { ...meta,
+  it("keeps the old report readable and downloadable without claiming freshness after metadata refresh fails", async () => {
+    server.use(http.get("/api/reports/meta", () => Response.json({ reports: { checklist: { ...meta, status: "latest", stale: false,
       derivation_summary: { clusters: { active: 1, stale: 0, missing: 0, unknown: 0 }, conflicts: { active: 1, stale: 0, missing: 0, unknown: 0 } },
     } } })));
-    const { client } = renderWithApp(<ReportsPage />);
+    const { client } = renderWithApp(<ReportsPage />, { route: "/?r=checklist" });
     await screen.findByText(/当前可见关联无待更新项/);
+    expect(screen.getAllByText("最新", { exact: true })).toHaveLength(2);
+
     server.use(http.get("/api/reports/meta", () => new Response(null, { status: 503 })));
     await client.invalidateQueries({ queryKey: ["report-metadata"] });
     expect(await screen.findByText("关联判定依据尚未确认")).toBeInTheDocument();
     expect(screen.queryByText(/当前可见关联无待更新项/)).not.toBeInTheDocument();
+    expect(screen.getByText(/报告状态读取失败，当前新鲜度尚未确认/)).toBeInTheDocument();
+    expect(screen.queryAllByText("最新", { exact: true })).toHaveLength(0);
     expect(screen.getByRole("heading", { name: "上次的核对内容" })).toBeInTheDocument();
+
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:synthetic-report");
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      await userEvent.setup().click(screen.getByTitle("下载 .md"));
+      expect(clicked).toHaveBeenCalledOnce();
+      expect(clicked.mock.contexts[0]).toHaveProperty("download", "checklist.md");
+      expect(createObjectURL).toHaveBeenCalledOnce();
+      const markdown = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(createObjectURL.mock.calls[0][0]);
+      });
+      expect(markdown).toBe("# 上次的核对内容");
+    } finally {
+      clicked.mockRestore();
+      vi.unstubAllGlobals();
+    }
+
+    server.use(http.get("/api/reports/meta", () => Response.json({ reports: { checklist: meta } })));
+    await client.invalidateQueries({ queryKey: ["report-metadata"] });
+    await waitFor(() => expect(screen.getAllByText("已过期", { exact: true })).toHaveLength(2));
+    expect(screen.queryByText(/报告状态读取失败/)).not.toBeInTheDocument();
   });
 });

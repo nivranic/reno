@@ -203,7 +203,8 @@ def _successor(owner, base_head, base_entries, folder, record):
     if readonly["head_status"] != "complete":
         _fail("ORIGINAL_COMPLETION_REQUIRED")
     observed = {**readonly, "head": readonly["journal_head"]}
-    actual = deepcopy(observed["entries"])
+    actual = dict(observed["entries"])
+    actual[folder] = dict(actual[folder])
     candidate = actual[folder].pop(record["record_id"], None)
     if record["record_id"] in base_entries[folder]:
         _fail("CREATION_CONTEXT_REQUIRED")
@@ -217,14 +218,15 @@ def _successor(owner, base_head, base_entries, folder, record):
         _same(difference, len(states))
         directory = owner._directory(observed["ledger"], "journal")
         previous = base_head["sha256"]
+        record_sha256 = permanent.digest(record)
         for offset, state in enumerate(states, 1):
             ordinal = base_head["ordinal"] + offset
-            event = owner._read(directory, f"{ordinal:08d}.json")
+            event, event_sha256 = owner._read(directory, f"{ordinal:08d}.json", with_digest=True)
             _same((event["facility_id"], event["ordinal"], event["previous_sha256"], event["kind"],
                    event["key"], event["record_sha256"], event["record"], event["state"]),
                   (base_head["facility_id"], ordinal, previous, folder, record["record_id"],
-                   permanent.digest(record), record, state))
-            previous = permanent.digest(event)
+                   record_sha256, record, state))
+            previous = event_sha256
         _same(observed["head"]["sha256"], previous)
     if any(item != (folder, record["record_id"]) for item in observed["incomplete"]):
         _fail("COMMITTED_RECORD_REQUIRED")
@@ -619,10 +621,9 @@ class ControlCreationGuard17:
                     self._resume_capture.verify_for_commit(con, writer_permit=permit)
                 if self._parent_capture is not None:
                     self._parent_capture.verify_for_commit(con, writer_permit=permit)
-                if self._restore_capture is not None:
-                    self._restore_capture.verify_for_commit(con, writer_permit=permit)
-                if self._history_capture is not None:
-                    self._history_capture.verify_for_control_creation(con, writer_permit=permit, producer=self)
+                # This writer's combined callback owns the direct restore and
+                # historical basis checks at entry and before COMMIT. The parent
+                # receipt retains its own registration for nested captures.
                 def fixed():
                     self._context()
                     self._schema.short(con)

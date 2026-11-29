@@ -6,16 +6,35 @@ import { renderWithApp } from "@/test/utils";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { syncKeys } from "@/lib/sync-api";
+import { makeHealth } from "@/mocks/fixtures";
 
 describe("ImportDialog batch parsing (frontend hint only; backend is authority)", () => {
-  it("本地排队反馈不声称已导入或等待家庭节点", async () => {
-    server.use(http.post("/api/import", () => HttpResponse.json({ status: "queued", task_id: 12, node_role: "all" }, { status: 202 })));
+  it("Home 提示完整小红书分享链接，保留参数并回报本地排队", async () => {
+    const share = "https://www.xiaohongshu.com/explore/0123456789abcdef01234567?xsec_token=fixture%3D&x=1&x=2";
+    const received: string[] = [];
+    server.use(
+      http.get("/api/health", () => HttpResponse.json({ ...makeHealth(), node_role: "home" })),
+      http.post("/api/import", async ({ request }) => {
+        received.push(((await request.json()) as { url: string }).url);
+        return HttpResponse.json({ status: "queued", task_id: 12, node_role: "home" }, { status: 202 });
+      }),
+    );
     const user = userEvent.setup();
     renderWithApp(<ImportDialog open onOpenChange={() => {}} onImported={() => {}} />);
-    await user.type(screen.getByLabelText("视频链接"), "https://video.test/a");
+    expect(await screen.findByText(/小红书视频请粘贴平台生成的完整分享链接，保留查询参数/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("视频链接"), { target: { value: share + "#top" } });
     await user.click(screen.getByRole("button", { name: "导入并处理" }));
     expect(await screen.findByText("本地导入任务已排队，进度可在采集助手查看")).toBeInTheDocument();
+    expect(received).toEqual([share]);
     expect(screen.queryByText(/尚未确认家庭节点接单/)).not.toBeInTheDocument();
+  });
+
+  it("云端导入提示使用云端支持的平台", async () => {
+    server.use(http.get("/api/health", () => HttpResponse.json({ ...makeHealth(), node_role: "cloud" })));
+    renderWithApp(<ImportDialog open onOpenChange={() => {}} onImported={() => {}} />);
+    expect(await screen.findByText(/B 站和抖音链接先进入云端队列/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "提交采集链接" })).toBeInTheDocument();
+    expect(screen.queryByText(/小红书视频请粘贴/)).not.toBeInTheDocument();
   });
 
   it("响应不确定时重提同一选择保原UUID，改选择生成新UUID", async () => {

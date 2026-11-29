@@ -186,6 +186,32 @@ def test_successful_judge_binds_its_actual_inputs_and_old_id_change_stales(con, 
     assert all(dto["state"] == "stale" for dto in all_states(con))
 
 
+def test_judge_keeps_existing_atom_review_and_exposes_source_conflict(con, monkeypatch):
+    event = review.record_decision(con, atom_id="a", action="confirm", note="已核对原施工依据")
+    con.commit()
+    history = review.review_history(con, kind="atom", target_id="a")
+    assert [entry["event_id"] for entry in history] == [event["event_id"]]
+    assert history[0]["binding_status"] == "active"
+    assert not review.projection(con)["atoms"]["a"]["has_conflict"]
+    original = bound(con)
+
+    monkeypatch.setattr(judge, "_judge_llm", verdicts)
+    assert judge.run(con)["conflicts"] == 1
+
+    assert bound(con) == original
+    assert review.review_history(con, kind="atom", target_id="a") == history
+    projected = review.projection(con)
+    reviewed_atom = projected["atoms"]["a"]
+    assert reviewed_atom["event_id"] == event["event_id"]
+    assert reviewed_atom["review_status"] == "user_confirmed"
+    assert reviewed_atom["has_conflict"]
+    assert projected["atoms"]["b"]["has_conflict"]
+    conflict = con.execute("SELECT conflict_id, side_a_json, side_b_json FROM conflict_case").fetchone()
+    assert projected["conflicts"][conflict["conflict_id"]] == "needs_review"
+    sides = [json.loads(conflict[key]) for key in ("side_a_json", "side_b_json")]
+    assert {(tuple(side["atoms"]), side["video"]) for side in sides} == {(("a",), "a"), (("b",), "b")}
+
+
 @pytest.mark.parametrize("change", ["content", "insert", "delete", "evidence", "selection_field"])
 def test_input_change_during_llm_call_fails_cas_and_preserves_old_results(con, monkeypatch, change):
     relations(con)

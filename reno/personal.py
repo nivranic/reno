@@ -722,7 +722,9 @@ def export_cards(con, project_id, card_ids):
             if link:
                 lines.append(f"  原链接：<{link}>")
             for ev in snap.get("evidence_refs", [])[:5]:
-                lines.append(f"  视频时间点：{int(ev.get('start_ms') or 0) / 1000:g} 秒")
+                start_ms = ev.get("start_ms")
+                time_label = "未知" if start_ms in (None, "") else f"{int(start_ms) / 1000:g} 秒"
+                lines.append(f"  视频时间点：{time_label}")
             for note in snap.get("exceptions") or []:
                 lines.append(f"  例外：{_export_text(note)}")
         lines += ["", "## 待核实", ""] + [f"- {_export_text(q)}" for q in card["open_questions"]]

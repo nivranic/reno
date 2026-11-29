@@ -1,5 +1,5 @@
 """Root membership on synthetic TEMP databases and files, no real library."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import mmap
 import os
@@ -470,6 +470,35 @@ def test_wal_appearing_during_immutable_read_invalidates_that_result_and_retries
     finally:
         for con in writer:
             con.close()
+
+
+def test_observed_wal_removed_before_copy_retries_identity_read(tmp_path, monkeypatch):
+    profile = full_profile(tmp_path)
+    wal = profile.database.with_name(profile.database.name + "-wal")
+    committed_id = str(uuid.uuid4())
+    reader = members._source_reader
+    checkpointed = []
+
+    with closing(db.connect(profile.database)) as writer:
+        writer.execute("UPDATE meta SET value=? WHERE key='library_id'", (committed_id,))
+        writer.commit()
+        assert wal.stat().st_size > 0
+
+        @contextmanager
+        def close_writer_before_wal_open(directory, name):
+            if name == wal.name and not checkpointed:
+                writer.close()
+                assert not wal.exists()
+                checkpointed.append(profile.database.read_bytes())
+            with reader(directory, name) as stream:
+                yield stream
+
+        monkeypatch.setattr(members, "_source_reader", close_writer_before_wal_open)
+        result = members.membership_preview([profile])
+
+    assert len(checkpointed) == 1
+    assert not result["blocked"] and result["members"][0]["library_id"] == committed_id
+    assert profile.database.read_bytes() == checkpointed[0] and not wal.exists()
 
 
 def test_active_wal_copy_is_bounded_and_source_remains_unchanged(tmp_path, monkeypatch):

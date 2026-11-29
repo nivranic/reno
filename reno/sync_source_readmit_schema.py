@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
+from functools import lru_cache
 import hashlib
 import json
 import re
@@ -175,11 +176,12 @@ def _require_queue(con):
         _shape_fail()
 
 
-def _install(con):
+def _install(con, *, declarations=None):
     _require_queue(con)
-    for name, declaration in TABLES.items():
+    tables, indexes, triggers = (TABLES.items(), INDEXES, TRIGGERS) if declarations is None else declarations
+    for name, declaration in tables:
         con.execute(f"CREATE TABLE {name} ({declaration})")
-    for sql in INDEXES + TRIGGERS:
+    for sql in indexes + triggers:
         con.execute(sql)
 
 
@@ -187,10 +189,35 @@ def _normalized(sql):
     return " ".join((sql or "").split()).replace('"', '')
 
 
-def _triggers(con):
+def _triggers(con, tables=None):
+    table_names = tuple(TABLES) if tables is None else tables
     return [(row[0], row[1], _normalized(row[2])) for row in con.execute(
         "SELECT name,tbl_name,sql FROM main.sqlite_master WHERE type='trigger' AND lower(tbl_name) IN (" +
-        ",".join("?" for _ in TABLES) + ") ORDER BY name", tuple(TABLES))]
+        ",".join("?" for _ in table_names) + ") ORDER BY name", table_names)]
+
+
+def _reserved_query(reserved):
+    return ("SELECT type,name,tbl_name FROM main.sqlite_master WHERE lower(name) IN ("
+            + ",".join("?" for _ in reserved) + ") ORDER BY name")
+
+
+@lru_cache(maxsize=1)
+def _expected_contracts(declarations, reserved):
+    """Cache only immutable metadata generated from the v1 declarations."""
+    reference = sqlite3.connect(":memory:")
+    try:
+        reference.execute("CREATE TABLE sync_queue(item_id INTEGER PRIMARY KEY)")
+        _install(reference, declarations=declarations)
+        table_names = tuple(table for table, _ in declarations[0])
+        contracts = []
+        for table in table_names:
+            columns, refs, indexes, sql = _contract(reference, table)
+            contracts.append((table, (tuple(columns), tuple(refs), tuple(indexes), sql)))
+        triggers = tuple(_triggers(reference, table_names))
+        names = tuple(tuple(row) for row in reference.execute(_reserved_query(reserved), reserved))
+        return tuple(contracts), triggers, names
+    finally:
+        reference.close()
 
 
 def validate(con):
@@ -198,18 +225,17 @@ def validate(con):
     _require_queue(con)
     if any(row[0].lower() in RESERVED_NAMES for row in con.execute("SELECT name FROM sqlite_temp_master")):
         _shape_fail()
-    reference = sqlite3.connect(":memory:")
-    try:
-        reference.execute("CREATE TABLE sync_queue(item_id INTEGER PRIMARY KEY)")
-        _install(reference)
-        if any(_contract(con, table) != _contract(reference, table) for table in TABLES) or _triggers(con) != _triggers(reference):
+    declarations = tuple(TABLES.items()), INDEXES, TRIGGERS
+    reserved = RESERVED_NAMES
+    contracts, triggers, names = _expected_contracts(declarations, reserved)
+    for table, (columns, refs, indexes, sql) in contracts:
+        if _contract(con, table) != (list(columns), list(refs), list(indexes), sql):
             _shape_fail()
-        query = "SELECT type,name,tbl_name FROM main.sqlite_master WHERE lower(name) IN (" + ",".join("?" for _ in RESERVED_NAMES) + ") ORDER BY name"
-        # Row factories vary; compare values instead of sqlite3.Row identity.
-        if [tuple(row) for row in con.execute(query, RESERVED_NAMES)] != [tuple(row) for row in reference.execute(query, RESERVED_NAMES)]:
-            _shape_fail()
-    finally:
-        reference.close()
+    if _triggers(con) != list(triggers):
+        _shape_fail()
+    # Row factories vary; compare values instead of sqlite3.Row identity.
+    if [tuple(row) for row in con.execute(_reserved_query(reserved), reserved)] != list(names):
+        _shape_fail()
 
 
 def preflight(con, *, require_absent=True):

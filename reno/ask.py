@@ -2,8 +2,9 @@
 """Ask: RAG-style Q&A grounded in the atom knowledge base.
 
 Retrieval = FTS5 over atom_fts (phrase first, 2-char-shingle OR + ascii prefix
-fallback, ranked by bm25), then conflicting-cluster sibling augmentation so
-both sides of a dispute reach the model. Answer = one grounded LLM call with
+fallback, ranked by bm25), with subject matches from the eligible atoms. Then
+conflicting-cluster siblings let both sides of a dispute reach the model.
+Answer = one grounded LLM call with
 [n] citations pointing at evidence timestamps. Stateless multi-turn: the
 caller passes trimmed history; each turn re-retrieves from scratch.
 """
@@ -14,6 +15,7 @@ import sqlite3
 import threading
 import uuid
 from collections import OrderedDict
+from collections.abc import Iterable
 
 from . import config, db, derivation, llm, model_scopes, review, storage_admin, storage_lifecycle, sync_visibility
 from .budget import BudgetLedgerError
@@ -25,25 +27,69 @@ from .evidence_identity import canonical_json, atom_fingerprint
 _answer_cache: "OrderedDict[str, dict]" = OrderedDict()
 _CACHE_MAX = 64
 _cache_lock = threading.RLock()
-RETRIEVAL_POLICY_VERSION = 3
-ANSWER_POLICY_VERSION = 4
+RETRIEVAL_POLICY_VERSION = 4
+ANSWER_POLICY_VERSION = 5
 FILTER_FIELDS = {"category", "space", "stage", "dimension", "polarity", "status"}
 CONDITION_KEYS = {"空间", "部位", "基层", "材料", "规格", "环境", "工艺", "设备", "地域", "时间", "适用对象"}
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_CITATION = re.compile(r"\[([0-9]+)\]")
+_SUBJECT_CHAR_LIMIT = 48
+_MIN_SUBJECT_OVERLAP = 4
+
+
+def _subject_matches(subjects: Iterable[tuple[str, str]], question: str,
+                     *, allow_paraphrase: bool) -> tuple[list[str], str | None]:
+    """Return exact topics and at most one similar topic for a paraphrase."""
+    exact_query = question.strip().rstrip("?？").strip().casefold()
+    query_positions: dict[str, int] = {}
+    if allow_paraphrase:
+        for index, char in enumerate(_CJK.findall(question)[:_SUBJECT_CHAR_LIMIT]):
+            query_positions[char] = query_positions.get(char, 0) | (1 << index)
+    exact = []
+    best: tuple[float, int, str] | None = None
+    for aid, subject in subjects:
+        if subject.strip().casefold() == exact_query:
+            exact.append(aid)
+            continue
+        if exact or len(query_positions) < _MIN_SUBJECT_OVERLAP:
+            continue
+        chars = _CJK.findall(subject)[:_SUBJECT_CHAR_LIMIT]
+        if len(set(chars).intersection(query_positions)) < _MIN_SUBJECT_OVERLAP:
+            continue
+        # Bit-parallel longest common subsequence. Set bits mark where each
+        # prefix of the query increases the matched length by one.
+        prefix_gains = 0
+        for char in chars:
+            matched_positions = prefix_gains | query_positions.get(char, 0)
+            advances = (prefix_gains << 1) | 1
+            prefix_gains = matched_positions & ~(matched_positions - advances)
+        overlap = prefix_gains.bit_count()
+        if overlap >= _MIN_SUBJECT_OVERLAP:
+            rank = (-overlap / len(chars), -overlap, aid)
+            if best is None or rank < best:
+                best = rank
+    return exact, best[2] if best is not None else None
 
 
 def retrieve(con, question: str, k: int = 24, atoms_by_id: dict | None = None,
              filters: dict | None = None, include_rejected: bool = False,
              require_evidence: bool = False) -> list[dict]:
-    """Top-k atoms for a question, best first (bm25). Phrase match first, then
-    CJK-bigram OR + ascii prefix; synonym variants of the question fill any
-    remaining slots (e.g. 磁砖 -> 瓷砖)."""
+    """Top-k atoms for a question, preserving literal phrase priority.
+
+    CJK bigrams and ASCII prefixes supply the main fallback. An exact
+    subject can also retrieve an atom whose claim does not repeat its topic.
+    Paraphrases can promote one eligible subject after the first FTS result.
+    """
     from .dict import expand_synonyms
     from .db import fts_prep
 
     filters = {key: value for key, value in (filters or {}).items()
                if key in FILTER_FIELDS and value}
+    owns_atom_map = atoms_by_id is None
     if atoms_by_id is None:
-        atoms_by_id = {a["id"]: a for a in review.annotate_atoms(con, db.all_atoms(con, public=True), public=True)}
+        annotated = review.annotate_atoms(con, db.all_atoms(con, public=True), public=True,
+                                          include_fingerprints=False)
+        atoms_by_id = {atom["id"]: atom for atom in annotated}
     elif config.is_cloud():
         visible_ids = {row[0] for row in con.execute("SELECT id FROM knowledge_atom WHERE " + sync_visibility.atom_sql())}
         atoms_by_id = {key: value for key, value in atoms_by_id.items() if key in visible_ids}
@@ -78,12 +124,13 @@ def retrieve(con, question: str, k: int = 24, atoms_by_id: dict | None = None,
                 raise
             return []
 
-    def _collect(q: str, limit: int) -> list[str]:
+    def _collect(q: str, limit: int) -> tuple[list[str], int]:
         hits: list[str] = []
         phrase = fts_prep(q).replace('"', " ").strip()
         if phrase:
             hits = _match('"' + phrase + '"', limit)
-        if len(hits) < limit:
+        phrase_count = len(hits)
+        if phrase_count < limit:
             chars = [c for c in q if "\u4e00" <= c <= "\u9fff"]
             terms = [f'"{chars[i]} {chars[i + 1]}"' for i in range(len(chars) - 1)]
             terms += [t + "*" for t in re.findall(r"[A-Za-z0-9]{2,}", q)]
@@ -91,21 +138,38 @@ def retrieve(con, question: str, k: int = 24, atoms_by_id: dict | None = None,
                 for aid in _match(" OR ".join(terms[:48]), limit * 2):
                     if aid not in hits:
                         hits.append(aid)
-        return hits
+        return hits, phrase_count
 
     atoms = atoms_by_id
     if not question.strip():
-        return [a for a in atoms.values()
-                if (include_rejected or a.get("status") != "rejected")
-                and (not require_evidence or a.get("evidence_refs"))
-                and all(a.get(key) == value for key, value in filters.items())][:k]
-    hits = _collect(question, k * 2)
-    if len(hits) < k:
-        for variant in expand_synonyms(question)[:4]:
-            for aid in _collect(variant, k):
-                if aid not in hits:
-                    hits.append(aid)
-    return [atoms[aid] for aid in hits if aid in atoms][:k]
+        hits = [aid for aid, atom in atoms.items()
+                if (include_rejected or atom.get("status") != "rejected")
+                and (not require_evidence or atom.get("evidence_refs"))
+                and all(atom.get(key) == value for key, value in filters.items())]
+    else:
+        hits, phrase_count = _collect(question, k * 2)
+        if len(hits) < k:
+            for variant in expand_synonyms(question)[:4]:
+                variant_hits, _ = _collect(variant, k)
+                for aid in variant_hits:
+                    if aid not in hits:
+                        hits.append(aid)
+        if phrase_count < k:
+            subjects = con.execute(
+                "SELECT ka.id,ka.subject FROM knowledge_atom ka WHERE ka.subject IS NOT NULL"
+                + restrictions + " ORDER BY ka.id", values)
+            exact, supplement = _subject_matches(
+                ((aid, subject) for aid, subject in subjects if aid in atoms and isinstance(subject, str) and subject.strip()),
+                question, allow_paraphrase=not phrase_count and bool(hits) and k > 1)
+            if exact:
+                hits = list(dict.fromkeys([*hits[:phrase_count], *exact, *hits[phrase_count:]]))
+            elif supplement is not None and supplement != hits[0]:
+                hits = [hits[0], supplement, *(aid for aid in hits[1:] if aid != supplement)]
+    selected = [atoms[aid] for aid in hits if aid in atoms][:k]
+    if owns_atom_map:
+        for atom in selected:
+            atom["target_fingerprint"] = atom_fingerprint(atom)
+    return selected
 
 
 def _augment_conflicts(con, atoms: list[dict], atoms_by_id: dict,
@@ -189,7 +253,11 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
         raise ValueError("question required")
 
     model_name = config.get("ask_model") or config.get("atomize_model")
-    cacheable = not (history or [])
+    allow_model = True
+    if config.is_cloud():
+        api_key = config.get("zhipu_api_key")
+        allow_model = isinstance(api_key, str) and bool(api_key.strip())
+    cacheable = allow_model and not (history or [])
     cache_key = None
     context, unknown_context = normalize_context(context_snapshot)
     hist = [{"role": m["role"], "content": str(m["content"])[:800]}
@@ -206,7 +274,8 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
         con.execute("BEGIN")
         kb_version = db.knowledge_version(con)
         visibility_key = sync_visibility.cache_signature(con)
-        all_atoms = review.annotate_atoms(con, db.all_atoms(con, public=True), public=True)
+        all_atoms = review.annotate_atoms(con, db.all_atoms(con, public=True), public=True,
+                                         include_fingerprints=False)
         atoms_by_id = {a["id"]: a for a in all_atoms}
         retrieved = retrieve(con, query, k=k, atoms_by_id=atoms_by_id, require_evidence=True)
         extra, conflict_summaries = _augment_conflicts(con, retrieved, atoms_by_id)
@@ -254,10 +323,11 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
         i = len(refs) + 1
         ev = a["evidence_refs"][0] if a["evidence_refs"] else None
         vid = ev["video_id"] if ev else None
+        start_ms = ev["start_ms"] if ev else None
         ref = {
             "n": i, "atom_id": a["id"], "claim": a["claim"],
             "video": vid, "video_title": titles.get(vid, {}).get("title", "") if vid else "",
-            "ms": ev["start_ms"] if ev else 0,
+            "ms": start_ms,
             "modality": ev["modality"] if ev else None,
             "polarity": a.get("polarity"), "stage": a.get("stage"),
             "category": a.get("category"), "space": a.get("space"),
@@ -270,7 +340,6 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
             "review_status": a.get("review_status"),
             "has_conflict": a.get("has_conflict", False),
             "has_outdated_conflict": a.get("has_outdated_conflict", False),
-            "target_fingerprint": a.get("target_fingerprint") or atom_fingerprint(a),
             "source_published_at": titles.get(vid, {}).get("source_published_at"),
         }
         from .condition_match import assess
@@ -284,8 +353,11 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
                      "author_opinion": "经验观点"}.get(a.get("evidence_nature"), "")
         src = ""
         if vid:
-            t = int((ev["start_ms"] or 0) / 1000)
-            src = f" | 来源[{vid}]{t // 60:02d}:{t % 60:02d}({ev['modality'] or '?'})"
+            timestamp = " 时间点未知"
+            if start_ms is not None:
+                seconds = int(start_ms / 1000)
+                timestamp = f"{seconds // 60:02d}:{seconds % 60:02d}"
+            src = f" | 来源[{vid}]{timestamp}({ev['modality'] or '?'})"
         cond = a.get("conditions") or {}
         cond_s = ";".join(f"{k}={v}" for k, v in cond.items()
                           if k != "_notes") if cond else ""
@@ -311,6 +383,7 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
             continue
         # Keep a complete evidence block or omit it explicitly. Never trim
         # exceptions/conditions to make space for additional claims.
+        ref["target_fingerprint"] = a.get("target_fingerprint") or atom_fingerprint(a)
         refs.append(ref)
         lines.append(line)
         context_size += len(line)
@@ -333,6 +406,17 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
         conflict_note += ("\n历史关联判定待更新：部分关联判定的依据已变化、缺失或无法确认。"
                           "请根据本轮原子回答并说明这一限制；旧关系不足以确认当前分歧，"
                           "也不能据此宣称当前观点一致。\n")
+
+    def retrieval_only(wait=None, *, reason="问答模型暂不可用"):
+        result = {**metadata, "answer": f"{reason}，以下为检索到的相关知识条目"
+                           "（未经模型归纳，仅供参考）：\n\n" + "\n".join(lines) + conflict_note,
+                  "refs": refs, "conflicts": conflict_summaries, "degraded": True}
+        if wait is not None:
+            result["budget_wait"] = wait
+        return result
+
+    if not allow_model:
+        return retrieval_only()
 
     system = ("你是装修知识库的问答助手。只依据给定材料回答,不编造;每个事实性陈述的句尾"
               "用[n]标注所依据的原子编号;材料里有分歧的主题要同时呈现双方观点与适用条件;"
@@ -365,14 +449,6 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
     answer = None
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
-    def retrieval_only(wait=None):
-        result = {**metadata, "answer": "问答模型暂不可用，以下为检索到的相关知识条目"
-                           "（未经模型归纳，仅供参考）：\n\n" + "\n".join(lines) + conflict_note,
-                  "refs": refs, "conflicts": conflict_summaries, "degraded": True}
-        if wait is not None:
-            result["budget_wait"] = wait
-        return result
-
     try:
         with model_scopes.execution(profile, "ask", {"question": question, "history": hist,
                 "context": context, "project_id": project_id, "k": k, "model": model_name,
@@ -394,11 +470,6 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
         # on the next question is cheap and often recovers)
         return retrieval_only()
 
-    cited = {n for n in _cited_ns(answer) if n <= len(refs)}
-    ordered_refs = [r for r in refs if r["n"] in cited] + \
-                   [r for r in refs if r["n"] not in cited]
-    res = {**metadata, "answer": answer.strip(), "refs": ordered_refs,
-           "conflicts": conflict_summaries, "degraded": False}
     if execution.consumer == "ask":
         with storage_lifecycle.shared(profile):
             con = db.connect(profile.database)
@@ -408,19 +479,19 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
                 con.commit()
             finally:
                 con.close()
+
+    citation_numbers = _CITATION.findall(answer or "")
+    if any(len(number) > 3 or not 1 <= int(number) <= len(refs) for number in citation_numbers):
+        return retrieval_only(reason="模型回答包含本轮无法核对的引用编号")
+
+    cited = {int(number) for number in citation_numbers}
+    ordered_refs = [r for r in refs if r["n"] in cited] + \
+                   [r for r in refs if r["n"] not in cited]
+    res = {**metadata, "answer": answer.strip(), "refs": ordered_refs,
+           "conflicts": conflict_summaries, "degraded": False}
     if cache_key is not None:
         with _cache_lock:
             _answer_cache[cache_key] = json.loads(json.dumps(res))
             while len(_answer_cache) > _CACHE_MAX:
                 _answer_cache.popitem(last=False)
     return res
-
-
-def _cited_ns(answer: str) -> list[int]:
-    import re
-    ns = []
-    for m in re.finditer(r"\[(\d{1,3})\]", answer or ""):
-        n = int(m.group(1))
-        if n not in ns:
-            ns.append(n)
-    return ns

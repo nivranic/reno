@@ -1,6 +1,8 @@
 """Persistent import entrypoints use artificial stores and never a platform."""
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import uuid
 
 from fastapi import FastAPI
@@ -92,6 +94,31 @@ def test_local_cli_target_is_frozen_and_not_exposed_as_a_private_path(store, tmp
     assert value["payload"]["source"] == "file"
 
 
+def test_interrupted_local_copy_can_retry_without_registering_partial_bytes(store, tmp_path, monkeypatch):
+    source = tmp_path / "recording.mp4"
+    source.write_bytes(b"complete local recording")
+
+    def interrupted_copy(src, dst):
+        assert Path(src) == source
+        Path(dst).write_bytes(b"partial")
+        raise OSError("copy interrupted")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(shutil, "copy2", interrupted_copy)
+        with pytest.raises(OSError, match="copy interrupted"):
+            ingest.ingest_file(str(source), enqueue_process=False, profile=store)
+
+    assert rows(store, "SELECT * FROM video_asset") == []
+    assert not any(store.media.glob("originals/*/video.mp4"))
+    result = ingest.ingest_file(str(source), enqueue_process=False, profile=store)
+    target = store.media / "originals" / result["video_id"] / "video.mp4"
+    assert target.read_bytes() == source.read_bytes()
+    assert rows(store, "SELECT content_sha256 FROM video_asset") == [
+        {"content_sha256": ingest._sha256(source)}
+    ]
+    assert list(target.parent.iterdir()) == [target]
+
+
 def test_worker_keeps_import_and_processing_in_original_job(store, monkeypatch):
     seen = []
     def fake_ingest(target, **kwargs):
@@ -123,6 +150,40 @@ def test_budget_wait_keeps_original_import_lineage_and_does_not_fail(store, monk
     after = rows(store)[0]
     assert after["status"] == "pending" and after["error"] is None and after["wait_mode"] == "blocked"
     assert after["continuation_id"] == before["continuation_id"] and after["job_id"] == value["task_id"]
+
+
+@pytest.mark.parametrize(("url", "diagnostic", "message"), [
+    ("https://www.douyin.com/video/1234",
+     "ERROR: [Douyin] 1234: Fresh cookies (not necessarily logged in) are needed",
+     "抖音未返回视频详情。请检查原链接和本机配置的抖音 Cookie 后重试。"),
+    ("https://www.xiaohongshu.com/explore/0123456789abcdef01234567",
+     "ERROR: [XiaoHongShu] 0123456789abcdef01234567: No video formats found!",
+     "小红书未返回可下载视频。请确认笔记含有视频，并使用平台生成的完整分享链接重试。"),
+    ("https://xhslink.com/a/example",
+     "ERROR: Unsupported URL: https://www.xiaohongshu.com/login?redirectPath=example",
+     "小红书未返回可下载视频。请确认笔记含有视频，并使用平台生成的完整分享链接重试。"),
+    ("https://video.test/example", "ERROR: Network failure", "任务执行失败，请检查处理记录后重试"),
+])
+def test_import_metadata_failure_shows_fixed_retry_guidance(store, monkeypatch, url, diagnostic, message):
+    from app.task_api import router
+
+    def extract(*args):
+        assert "--skip-download" in args and args[-1] == url
+        stderr = diagnostic + "\nDEBUG: /private/cookies.txt https://video.test/?token=private-test-value"
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr=stderr)
+
+    monkeypatch.setattr(ingest, "_ytdlp", extract)
+    task = import_tasks.submit_one(url, profile=store)
+    assert worker.process_pending() == 1
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(app) as http:
+        response = http.get(f"/api/tasks/{task['task_id']}")
+    assert response.status_code == 200
+    value = response.json()
+    assert value["status"] == "failed" and value["can_retry"]
+    assert value["error"] == message and value["video_id"] is None
+    assert rows(store, "SELECT video_id FROM video_asset") == []
 
 
 def test_favlist_recovery_reuses_enumeration_and_child_receipts(store, monkeypatch):

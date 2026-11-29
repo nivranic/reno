@@ -11,6 +11,20 @@ import DecisionDetailPage from "./decision-detail-page";
 vi.mock("react-router", async (original) => ({ ...await original<typeof import("react-router")>(), useParams: () => ({ cardId: "22222222-2222-4222-8222-222222222222" }) }));
 beforeEach(installPersonalFixtures);
 
+it("opens a saved untimed video without seeking and keeps the zero-time link", async () => {
+  const base = { target_kind: "atom" as const, binding_status: "active" as const, target_fingerprint: "fingerprint" };
+  const card = { ...cardFixture, evidence_refs: [
+    { ...base, ref_id: "untimed", target_id: "a1", snapshot: { claim: "已保存的公开说明", video_id: "BVuntimed", evidence_refs: [{ start_ms: null }] } },
+    { ...base, ref_id: "start", target_id: "a2", snapshot: { claim: "已保存的片头", video_id: "BVzero", evidence_refs: [{ start_ms: 0 }] } },
+  ] };
+  server.use(http.get("/api/decision-cards/:id", () => HttpResponse.json({ card })));
+  renderWithApp(<DecisionDetailPage />);
+
+  const untimed = await screen.findByRole("link", { name: "查看当前原视频 · 时间未知" });
+  expect(untimed).toHaveAttribute("href", "/videos/BVuntimed");
+  expect(screen.getByRole("link", { name: "查看当前原视频" })).toHaveAttribute("href", "/videos/BVzero?t=0");
+});
+
 it("preserves unsaved parent tags and reason after explicitly updating evidence", async () => {
   const user = userEvent.setup(); let card = structuredClone(cardFixture); let patch: unknown;
   server.use(http.get("/api/decision-cards/:id", () => HttpResponse.json({ card })),

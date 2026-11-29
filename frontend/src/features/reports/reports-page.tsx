@@ -29,6 +29,7 @@ export default function ReportsPage() {
   const [raw, setRaw] = useState(false);
   const toast = useToast();
   const metadata = useQuery(reportMetadataQuery);
+  const reportMetadata = metadata.isError ? undefined : metadata.data?.reports;
   const capabilities = useQuery(taskCapabilitiesQuery);
   const taskList = useMaintenanceTasks();
   const generateStatic = useCreateTask("report", { mode: "static" });
@@ -57,6 +58,7 @@ export default function ReportsPage() {
   // (the article falls back to the first report, as before).
   const reading = active != null;
   const current = active && names.includes(active) ? active : (names.find((name) => data?.reports[name]) ?? names[0] ?? null);
+  const currentMetadata = current ? reportMetadata?.[current] : undefined;
   const md = current ? (data?.reports[current] ?? "") : "";
   const toc = useMemo(() => extractToc(md), [md]);
   const tocFiltered = tocFilter.trim()
@@ -153,8 +155,8 @@ export default function ReportsPage() {
                 )}
               >
                 <span className="flex flex-wrap items-center justify-between gap-1.5">{REPORT_LABEL[n] ?? n}
-                  <ReportStatus value={metadata.data?.reports[n]} /></span>
-                {metadata.data?.reports[n] && pendingRelations(metadata.data.reports[n].derivation_summary) !== 0 ? <span className="mt-1 block text-[11px] text-st-wait">关联待核对</span> : null}
+                  <ReportStatus value={reportMetadata?.[n]} /></span>
+                {reportMetadata?.[n] && pendingRelations(reportMetadata[n].derivation_summary) !== 0 ? <span className="mt-1 block text-[11px] text-st-wait">关联待核对</span> : null}
               </button>
             ))}
           </nav>
@@ -207,7 +209,7 @@ export default function ReportsPage() {
                   <h2 className="mb-3 border-b border-line pb-2 text-[19px] font-semibold text-ink">
                     {REPORT_LABEL[current ?? ""] ?? current}
                   </h2>
-                  <ReportDerivationNotice summary={metadata.isError ? undefined : metadata.data?.reports[current ?? ""]?.derivation_summary} />
+                  <ReportDerivationNotice summary={currentMetadata?.derivation_summary} />
                   {raw ? (
                     <pre className="overflow-x-auto whitespace-pre-wrap rounded-panel border border-line bg-surface p-4 font-mono text-[12.5px] leading-relaxed text-ink-2">
                       {md}
@@ -216,9 +218,9 @@ export default function ReportsPage() {
                     <MarkdownView md={md} className="reno-md-wrap" />
                   )}
                   <p className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                    <ReportStatus value={metadata.data?.reports[current ?? ""]} />
-                    生成时间：{taskDate(metadata.data?.reports[current ?? ""]?.generated_at)}
-                    {metadata.data?.reports[current ?? ""]?.stale ? "知识或复核已变化，请更新后再用于决策。" : ""}
+                    <ReportStatus value={currentMetadata} />
+                    生成时间：{taskDate(currentMetadata?.generated_at)}
+                    {currentMetadata?.stale ? "知识或复核已变化，请更新后再用于决策。" : ""}
                     {metadata.isError ? "报告状态读取失败，当前新鲜度尚未确认。" : ""}
                   </p>
                 </article>

@@ -487,8 +487,11 @@ def _sql_digest17(con):
             if scan[0] > base.MAX_ROWS or any(n is not None and n > base.MAX_CELL_BYTES for n in sizes):
                 _fail("LIMIT")
         digest, count = hashlib.sha256(_json([table, list(columns)])), 0
+        # Rows include the format version in their header.
+        row_seed = hashlib.sha256(base._encoded([base.FORMAT_VERSION, table, list(columns)]))
         for raw in con.execute(f'SELECT {fields} FROM main."{table}" ORDER BY {order}'):
-            digest.update(bytes.fromhex(base._row_sha(table, columns, dict(zip(columns, raw)), scan)))
+            digest.update(bytes.fromhex(base._row_sha(
+                table, columns, dict(zip(columns, raw)), scan, row_seed=row_seed)))
             count += 1
         tables.append([table, count, digest.hexdigest()])
     return _sha(_json({"schema_sha256": schema_sha, "tables": tables}))

@@ -43,9 +43,30 @@ def env(tmp_path, monkeypatch):
 
 
 def test_filter_applies_before_retrieval_cap_and_empty_query_browses(env):
-    _, client = env
-    body = client.get("/api/search", params={"q": "防水", "category": "特殊工种"}).json()
-    assert [a["id"] for a in body["results"]] == ["a159"]
+    con, client = env
+    literal = client.get("/api/search", params={"q": "防水", "category": "特殊工种"}).json()
+    assert [atom["id"] for atom in literal["results"]] == ["a159"]
+    with con:
+        con.execute("UPDATE knowledge_atom SET subject='防水', claim='复查收口和阴角' WHERE id='a159'")
+        db.fts_sync_atoms(con, ["a159"])
+
+    params = {"q": "防水", "space": "卫生间", "page_size": 100}
+    first_search = client.get("/api/search", params=params).json()
+    second_search = client.get("/api/search", params={**params, "page": 2}).json()
+    first_ids = [atom["id"] for atom in first_search["results"]]
+    second_ids = [atom["id"] for atom in second_search["results"]]
+    assert len(first_ids) == 100 and first_search["has_more"] is True
+    assert len(second_ids) == 60 and second_search["has_more"] is False
+    assert first_search["total"] == second_search["total"] == 160
+    assert len(set(first_ids + second_ids)) == 160
+    assert set(first_ids + second_ids) == {f"a{i:03}" for i in range(160)}
+    assert "a159" in second_ids
+    repeated = client.get("/api/search", params={**params, "page": 2}).json()
+    assert [atom["id"] for atom in repeated["results"]] == second_ids
+
+    filtered = client.get("/api/search", params={**params, "category": "特殊工种"}).json()
+    assert [atom["id"] for atom in filtered["results"]] == ["a159"]
+
     first = client.get("/api/search", params={"space": "卫生间", "page_size": 100}).json()
     second = client.get("/api/search", params={"space": "卫生间", "page_size": 100, "page": 2}).json()
     assert first["total"] == 160 and first["has_more"] is True
@@ -53,15 +74,90 @@ def test_filter_applies_before_retrieval_cap_and_empty_query_browses(env):
     assert not ({a["id"] for a in first["results"]} & {a["id"] for a in second["results"]})
 
 
+def test_subject_only_evidence_is_found_after_a_literal_claim_match(env):
+    con, client = env
+    with con:
+        con.execute("UPDATE knowledge_atom SET subject=?, claim=? WHERE id='a000'",
+                    ("玻璃门返水", "复查时发现外侧地面存有水印。"))
+        con.execute("UPDATE knowledge_atom SET subject=?, claim=?, category='特殊工种' WHERE id='a001'",
+                    ("现场观察", "玻璃门返水时外侧地面可见水印。"))
+        db.fts_sync_atoms(con, ["a000", "a001"])
+
+    search = client.get("/api/search", params={"q": "玻璃门返水", "page_size": 2})
+
+    assert search.status_code == 200
+    assert [row["id"] for row in search.json()["results"]] == ["a001", "a000"]
+    for category, expected in (("防水", "a000"), ("特殊工种", "a001")):
+        filtered = client.get("/api/search", params={"q": "玻璃门返水", "category": category})
+        assert filtered.status_code == 200
+        assert [row["id"] for row in filtered.json()["results"]] == [expected]
+    rejected = client.post("/api/decision", json={"atom_id": "a000", "action": "reject"})
+    assert rejected.status_code == 200
+    active = client.get("/api/search", params={"q": "玻璃门返水"})
+    assert [row["id"] for row in active.json()["results"]] == ["a001"]
+
+
+def test_paraphrased_subject_can_add_a_missing_case_without_displacing_first_match(env):
+    con, client = env
+    atoms = (
+        ("闭水首测", "先测时沉箱的水漏干。", "a000"),
+        ("闭水次测", "回访观察楼下没有新增水印。", "a001"),
+        ("复查方法", "复测时把观察记录整理归档。", "a002"),
+        ("初期清理", "第一次施工前确认基层清洁。", "a003"),
+    )
+    with con:
+        con.executemany("UPDATE knowledge_atom SET subject=?, claim=? WHERE id=?", atoms)
+        db.fts_sync_atoms(con, [aid for _, _, aid in atoms])
+
+    query = "这两条闭水案例第一次水漏干与随后复测的描述是什么？"
+    search = client.get("/api/search", params={"q": query, "page_size": 3})
+    assert search.status_code == 200
+    search_ids = [row["id"] for row in search.json()["results"]]
+    assert search_ids[:2] == ["a000", "a001"]
+    assert len(search_ids) == len(set(search_ids)) == 3
+    for k in (1, 2, 3):
+        ask_ids = [atom["id"] for atom in ask.retrieve(con, query, k=k, require_evidence=True)]
+        assert ask_ids == search_ids[:k]
+
+
+def test_classic_search_opens_untimed_evidence_without_seeking(env, monkeypatch):
+    con, _ = env
+    with con:
+        con.execute("UPDATE evidence_ref SET start_ms=NULL, end_ms=NULL WHERE atom_id='a159'")
+    monkeypatch.setattr(config, "_cache", {**config.DEFAULTS, "auth_token": "", "web_ui": "classic"})
+    from app.main import create_app
+
+    with TestClient(create_app()) as client:
+        response = client.get("/search", params={"q": "防水"})
+
+    assert response.status_code == 200
+    assert 'href="/videos/v"' in response.text
+    assert "时间点未知" in response.text
+    assert 'href="/videos/v?t=0"' in response.text
+
+
 def test_compare_coverage_checks_all_filtered_atoms(env):
-    _, client = env
-    body = client.get("/api/compare", params={"items": "方案甲,方案乙"}).json()
-    side = body["sides"][0]
+    con, client = env
+    with con:
+        con.execute("UPDATE evidence_ref SET start_ms=NULL, end_ms=NULL WHERE atom_id='a159'")
+    response = client.get("/api/compare", params={"items": "方案甲,方案乙"})
+    assert response.status_code == 200
+    side, other_side = response.json()["sides"]
     assert side["coverage_scope"] == "full_filtered_set"
     assert side["total"] == 160 and side["truncated"]
     assert "验收质检" not in side["missing_dimensions"]
     process = next(g for g in side["groups"] if g["dimension"] == "施工工艺")
     assert process["total"] == 159 and len(process["atoms"]) == 5
+    assert (process["atoms"][0]["video"], process["atoms"][0]["ms"]) == ("v", 0)
+    inspection = next(g for g in side["groups"] if g["dimension"] == "验收质检")["atoms"][0]
+    assert (inspection["id"], inspection["video"], inspection["ms"]) == ("a159", "v", None)
+    without_evidence = other_side["groups"][0]["atoms"][0]
+    assert (without_evidence["id"], without_evidence["video"], without_evidence["ms"]) == ("b", None, None)
+
+    search = client.get("/api/search", params={"q": "方案乙"})
+    assert search.status_code == 200
+    result = next(atom for atom in search.json()["results"] if atom["id"] == "b")
+    assert result["ms"] is None
 
 
 def test_answer_material_carries_exceptions_prices_and_unknown_dates(env, monkeypatch):
@@ -103,6 +199,29 @@ def test_context_and_in_place_changes_invalidate_cached_answers(env, monkeypatch
     responses.append(ask.ask("防水", k=1, context_snapshot={"基层": "水泥"}))
     assert len(calls) == 3
     assert all(result["degraded"] is False and "budget_wait" not in result for result in responses)
+
+
+@pytest.mark.parametrize("invalid_citation", ["[0]", "[2]", "[1000]"])
+def test_ask_unavailable_citation_returns_live_retrieval_and_allows_retry(env, monkeypatch, invalid_citation):
+    _, client = env
+    reply = iter([f"这是所有现场都适用的标准 [1] {invalid_citation}", "现有材料不足以确定通用标准。"])
+    monkeypatch.setattr(ask.llm, "chat", lambda *args, **kwargs: (next(reply), "stub"))
+    params = {"question": "防水", "k": 1}
+
+    response = client.post("/api/ask", json=params)
+    assert response.status_code == 200
+    first = response.json()
+    assert first["degraded"] is True
+    assert [ref["n"] for ref in first["refs"]] == [1]
+    assert first["refs"][0]["claim"] in first["answer"]
+    assert invalid_citation not in first["answer"]
+    assert "所有现场都适用" not in first["answer"]
+    assert not ask._answer_cache
+
+    retry = client.post("/api/ask", json=params)
+    assert retry.status_code == 200
+    assert retry.json()["degraded"] is False
+    assert retry.json()["answer"] == "现有材料不足以确定通用标准。"
 
 
 def test_rejected_atoms_are_excluded_but_review_history_is_available(env):

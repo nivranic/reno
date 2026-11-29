@@ -59,9 +59,15 @@ fetch(`/api/video/${vid}/events`).then(r=>r.json()).then(({events,atoms})=>{
     const params=(a.parameters||[]).map(p=>`${p.name}=${p.value}${p.unit||''}`).join(' · ');
     card.innerHTML=`<div class="claim"><span class="badge p-${a.polarity}">${a.polarity}</span> ${a.claim}</div>
       <div class="meta">${a.category}·${a.space} · conf=${a.confidence} · ${a.status}${params?' · '+params:''}</div>
-      <div class="evs">${a.evidence.map(e=>`<span class="ev-link" data-ms="${e.ms}">▸ ${e.mod} ${ts(e.ms)} ${(e.text||'').slice(0,18)}</span>`).join('')}</div>`;
-    card.onclick=()=>seek(a.evidence[0].ms);
-    card.querySelectorAll('.ev-link').forEach(l=>l.onclick=(ev)=>{ev.stopPropagation();seek(+l.dataset.ms)});
+      <div class="evs">${a.evidence.map(e=>Number.isFinite(e.ms)
+        ? `<span class="ev-link" data-ms="${e.ms}">▸ ${e.mod} ${ts(e.ms)} ${(e.text||'').slice(0,18)}</span>`
+        : `<span class="muted">${e.mod} 时间点未知 ${(e.text||'').slice(0,18)}</span>`).join('')}</div>`;
+    const firstEvidence=a.evidence[0];
+    if(Number.isFinite(firstEvidence?.ms)) card.onclick=()=>seek(firstEvidence.ms);
+    card.querySelectorAll('.evs span').forEach(l=>l.onclick=(ev)=>{
+      ev.stopPropagation();
+      if(l.dataset.ms!==undefined) seek(+l.dataset.ms);
+    });
     atomBox.appendChild(card);
   }
 });

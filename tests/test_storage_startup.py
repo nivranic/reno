@@ -132,6 +132,39 @@ def test_actual_cli_new_tree_preserves_fresh_evidence_and_second_start_is_idempo
         assert {p: p.read_bytes() for p in owned} == owned
 
 
+def test_cli_finishes_startup_storage_checks_before_starting_home_worker(instance, monkeypatch):
+    import uvicorn
+    from reno import cli, worker
+
+    root, _ = instance
+    local = root / "config.test.json"
+    settings = json.loads(local.read_text(encoding="utf-8"))
+    settings["node_role"] = "home"
+    local.write_text(json.dumps(settings), encoding="utf-8")
+
+    operations = []
+    original_setup = storage_admin.setup
+
+    def observe_setup():
+        result = original_setup()
+        operations.append("storage ready")
+        return result
+
+    def start_worker():
+        operations.append("worker started")
+        return True
+
+    def serve(app, **_options):
+        with TestClient(app) as client:
+            assert client.get("/api/health").status_code == 200
+
+    monkeypatch.setattr(storage_admin, "setup", observe_setup)
+    monkeypatch.setattr(worker, "ensure_running", start_worker)
+    monkeypatch.setattr(uvicorn, "run", serve)
+    assert cli.main(["serve", "--port", "18765"]) == 0
+    assert operations == ["storage ready", "storage ready", "worker started"]
+
+
 def test_old_roots_become_unknown_keep_existing_bytes_and_allow_normal_use(instance):
     from app.main import create_app
     root, profile = instance

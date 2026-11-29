@@ -246,9 +246,11 @@ def replay(con) -> dict:
     return {**projected, "changed": changed}
 
 
-def annotate_atoms(con, atoms: list[dict], *, public=False) -> list[dict]:
+def annotate_atoms(con, atoms: list[dict], *, public=False, include_fingerprints=True) -> list[dict]:
+    """Apply current review states and optionally prepare write preconditions."""
     states = projection(con, public=public)["atoms"]
     for atom in atoms:
         atom.update(states.get(atom["id"], {}))
-        atom["target_fingerprint"] = identity.atom_fingerprint(atom)
+        if include_fingerprints:
+            atom["target_fingerprint"] = identity.atom_fingerprint(atom)
     return atoms

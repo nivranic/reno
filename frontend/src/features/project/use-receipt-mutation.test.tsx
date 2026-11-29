@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { ApiError } from "@/lib/api";
@@ -10,12 +10,13 @@ import { makeTestQueryClient } from "@/test/utils";
 import { installPersonalFixtures } from "./test-fixtures";
 import { readPersonalRequest } from "./use-personal-draft";
 import { usePersonalProject } from "./use-personal-project";
-import { useReceiptMutation } from "./use-receipt-mutation";
+import { MutationNotice, useReceiptMutation } from "./use-receipt-mutation";
 
 type Changes = { title: string; nested: { notes: string[] }; file?: File };
 type Saved = { saved: string };
 type Send = (request: MutationEnvelope<Changes>, signal?: AbortSignal) => Promise<Saved>;
-type Limits = { enabled?: boolean; owner?: string; draftKey?: string; initialRequest?: MutationEnvelope<Changes> };
+type Limits = { enabled?: boolean; owner?: string; draftKey?: string; initialRequest?: MutationEnvelope<Changes>;
+  onRequest?: (request: MutationEnvelope<Changes>) => void | Promise<void> };
 const local: PersonalCapabilities = { library_id: "personal-test", primary_epoch: 1,
   personal_read: true, personal_write: true, personal_upload: true, field_checks: true };
 const changes = (): Changes => ({ title: "原保存内容", nested: { notes: ["原观察"] } });
@@ -86,6 +87,78 @@ it("freezes nested editor values and retains the original File and UUID for an e
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.calls[1][0]).toBe(original);
   expect(view.onSuccess).not.toHaveBeenCalled(); expect(view.onRejected).not.toHaveBeenCalled();
+});
+
+it("keeps a request after local preparation fails and prepares its same-ID retry before sending", async () => {
+  const first = deferred<void>(); const retry = deferred<void>();
+  const onRequest = vi.fn<(request: MutationEnvelope<Changes>) => Promise<void>>()
+    .mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+  const send = vi.fn(async (_request: MutationEnvelope<Changes>) => ({ saved: "重试成功" }));
+  const queried: string[] = [];
+  server.use(http.get("/api/operations/:id", ({ params }) => {
+    queried.push(String(params.id));
+    return HttpResponse.json({ detail: "未查到回执" }, { status: 404 });
+  }));
+  const view = renderMutation(send, { onRequest });
+  await waitFor(() => expect(view.result.current.access.writable).toBe(true));
+  const scope = view.result.current.access.scope;
+  act(() => { view.result.current.mutation.submit(changes(), 1, 7); });
+  await waitFor(() => expect(onRequest).toHaveBeenCalledTimes(1));
+  const original = onRequest.mock.calls[0][0];
+  expect(view.result.current.mutation.isPending).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  expect(Object.isFrozen(original)).toBe(true);
+  expect(readPersonalRequest(view.client, scope, "shared-request")).toBe(original);
+
+  await act(async () => { first.reject(new ApiError(409, "本地草稿冲突", "/api/projects/current")); });
+  await waitFor(() => expect(view.result.current.mutation.isError).toBe(true));
+  const failure = view.result.current.mutation;
+  expect(failure.unknown).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  expect(view.onRejected).not.toHaveBeenCalled();
+  expect(readPersonalRequest(view.client, scope, "shared-request")).toBe(original);
+  render(<MutationNotice mutation={failure} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("本次保存未发送");
+  expect(screen.getByRole("button", { name: "查询提交结果" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "使用同一请求重试" })).toBeEnabled();
+
+  act(() => { view.result.current.mutation.checkReceipt(); });
+  await waitFor(() => expect(view.result.current.mutation.receiptMessage).toContain("尚未查到回执"));
+  expect(queried).toEqual([original.operation_id]);
+  expect(onRequest).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+
+  act(() => { view.result.current.mutation.retrySame(); });
+  await waitFor(() => expect(onRequest).toHaveBeenCalledTimes(2));
+  expect(onRequest.mock.calls[1][0]).toBe(original);
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => { retry.resolve(); });
+  await waitFor(() => expect(view.onSuccess).toHaveBeenCalledWith({ saved: "重试成功" }));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toBe(original);
+  expect(readPersonalRequest(view.client, scope, "shared-request")).toBeUndefined();
+});
+
+it.each(["epoch", "deny"] as const)("blocks a prepared request when capability changes to %s before sending", async (change) => {
+  const prepare = deferred<void>();
+  const onRequest = vi.fn((_request: MutationEnvelope<Changes>) => prepare.promise);
+  const send = vi.fn(async () => ({ saved: "unexpected" }));
+  const view = renderMutation(send, { onRequest });
+  await waitFor(() => expect(view.result.current.access.writable).toBe(true));
+  const scope = view.result.current.access.scope;
+  act(() => { view.result.current.mutation.submit(changes(), 1); });
+  await waitFor(() => expect(onRequest).toHaveBeenCalledTimes(1));
+  const original = onRequest.mock.calls[0][0];
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => {
+    view.client.setQueryData(personalKeys.capabilities, change === "epoch" ? { ...local, primary_epoch: 2 } : { ...local, personal_write: false });
+    prepare.resolve();
+  });
+  await waitFor(() => expect(view.result.current.mutation.isPending).toBe(false));
+  expect(send).not.toHaveBeenCalled();
+  expect(view.onSuccess).not.toHaveBeenCalled(); expect(view.onRejected).not.toHaveBeenCalled();
+  expect(readPersonalRequest(view.client, scope, "shared-request")).toBe(original);
+  if (view.result.current.access.scope !== scope) expect(readPersonalRequest(view.client, view.result.current.access.scope, "shared-request")).toBeUndefined();
 });
 
 it.each(["success", "rejection"] as const)("aborts on a new epoch and rejects a late %s without moving the original request", async (outcome) => {

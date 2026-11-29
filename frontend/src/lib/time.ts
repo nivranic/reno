@@ -29,6 +29,11 @@ export function fmtDate(iso: string | null | undefined): string {
   return m ? `${m[1]} ${m[2]}` : iso;
 }
 
+export function videoEvidencePath(videoId: string, ms: number | null | undefined): string {
+  const path = `/videos/${encodeURIComponent(videoId)}`;
+  return ms == null ? path : `${path}?t=${ms}`;
+}
+
 /** Parse a ?t= deep-link value. Returns null for garbage/negative. */
 export function parseDeepLinkMs(raw: string | null): number | null {
   if (raw == null) return null;

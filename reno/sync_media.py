@@ -10,11 +10,13 @@ from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
 import ctypes
 import errno
+from functools import lru_cache, wraps
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, WindowsPath
 import re
 import stat
+from string import ascii_letters
 from time import monotonic, sleep
 import uuid
 from types import MappingProxyType
@@ -23,6 +25,7 @@ from .sync_protocol import SyncError, validate_media_descriptor
 
 DEFAULT_MAX_TEMP_BYTES = 1024 * 1024 * 1024
 _PART = re.compile(r"[0-9a-f]{32}\.part\Z")
+_UNSAFE_ENTRY_CHAR = re.compile(r"[/\\:\x00-\x1f\x7f]")
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _LOCK_NAME = "upload.lock"
 _MEDIA_HOLD_SEAL = object()
@@ -84,18 +87,60 @@ def _safe_stat(info, *, directory):
 
 
 def _entry_name(name):
-    if (not isinstance(name, str) or not name or name in {".", ".."}
-            or any(char in name for char in ("/", "\\", ":"))
-            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+    if type(name) is str:
+        unsafe = not name or name in {".", ".."} or _UNSAFE_ENTRY_CHAR.search(name) is not None
+    else:
+        # String subclasses can customize containment and iteration.
+        unsafe = (not isinstance(name, str) or not name or name in {".", ".."}
+                  or any(char in name for char in ("/", "\\", ":"))
+                  or any(ord(char) < 32 or ord(char) == 127 for char in name))
+    if unsafe:
         _error("Media entry must be a plain filename")
     return name
 
 
+def _cache_windows_drive_paths(convert):
+    if os.name != "nt":
+        return convert
+    # Exact, fully qualified drive paths do not depend on the current
+    # directory. Cache only their text conversion, keyed by the original text.
+    cached = lru_cache(maxsize=256)(convert)
+
+    @wraps(convert)
+    def convert_path(path):
+        if type(path) is WindowsPath:
+            value = os.fspath(path)
+            if value[1:3] == ":\\" and value[0] in ascii_letters:
+                return cached(value)
+        return convert(path)
+
+    return convert_path
+
+
+@_cache_windows_drive_paths
 def _native_path(path):
     value = os.path.abspath(os.fspath(path))
     if os.name == "nt" and not value.startswith("\\\\?\\"):
         return ("\\\\?\\UNC\\" + value[2:]) if value.startswith("\\\\") else "\\\\?\\" + value
     return value
+
+
+_NATIVE_PATH_ORIGINAL = _native_path
+
+
+@lru_cache(maxsize=512)
+def _windows_drive_entry_path(base, name):
+    return _NATIVE_PATH_ORIGINAL(WindowsPath(base) / name)
+
+
+def _native_entry_path(base, name):
+    # Only cache path text. The caller still validates the name and stats the
+    # entry on every observation. Keep the ordinary conversion for other paths.
+    if type(base) is WindowsPath and type(name) is str and _native_path is _NATIVE_PATH_ORIGINAL:
+        value = os.fspath(base)
+        if value[1:3] == ":\\" and value[0] in ascii_letters:
+            return _windows_drive_entry_path(value, name)
+    return _native_path(base / name)
 
 
 def _readable_path(path):
@@ -642,7 +687,7 @@ class _Directory:
             raise OSError(errno.EBADF, "Media directory is closed")
         _entry_name(name)
         if os.name == "nt":
-            return os.stat(_native_path(self.path / name), follow_symlinks=False)
+            return os.stat(_native_entry_path(self.path, name), follow_symlinks=False)
         return os.stat(name, dir_fd=self.fd, follow_symlinks=False)
 
     def names(self):

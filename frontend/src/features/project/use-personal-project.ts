@@ -112,6 +112,7 @@ export function usePersonalProject() {
     return () => { if (--session.owners === 0) { session.detach?.(); session.detach = undefined; abortTransfers(session); } };
   }, [client, session]);
   const readable = !!proposed && settledScope === desiredScope;
+  const checkingReadAccess = capabilities.isPending || (!!proposed && !readable);
   const read = readable ? proposed : undefined;
   const projectQuery = useQuery({ ...defaultProjectFor(read), enabled: readable });
   const project = { ...projectQuery, data: readable ? projectQuery.data : undefined };
@@ -119,7 +120,7 @@ export function usePersonalProject() {
   const writable = local && capabilities.data?.personal_write === true && !!project.data?.project;
   const fieldReadable = readable && (capabilities.data?.field_checks_read ?? capabilities.data?.field_checks) === true;
   const fieldWritable = writable && (capabilities.data?.field_checks_write ?? capabilities.data?.field_checks) === true;
-  return { capabilities, project, read, readable, scope: readable ? desiredScope : "unavailable", writable, fieldReadable, fieldWritable,
+  return { capabilities, project, read, readable, checkingReadAccess, scope: readable ? desiredScope : "unavailable", writable, fieldReadable, fieldWritable,
     uploadable: writable && capabilities.data?.personal_upload === true,
     reason: capabilities.data?.personal_reason || project.data?.reason || "本实例暂未开放个人记录，可继续使用知识功能。" };
 }

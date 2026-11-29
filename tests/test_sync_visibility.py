@@ -222,6 +222,7 @@ def test_historical_conflict_snapshot_cannot_leak_now_hidden_sources(env):
 
 def test_ask_filters_model_materials_and_invalidates_cache_on_readiness_without_revision(env):
     client, con, seen = env["client"], env["con"], []
+    env["monkeypatch"].setitem(config._cache, "zhipu_api_key", "controlled-key")
 
     def controlled(messages, **_kwargs):
         seen.append(messages)
@@ -239,6 +240,21 @@ def test_ask_filters_model_materials_and_invalidates_cache_on_readiness_without_
     second = client.post("/api/ask", json={"question": "防水", "k": 10}).json()
     assert {row["video"] for row in second["refs"]} == {"ready_b"}
     assert second["conflicts"] == [] and len(seen) == 2
+    assert second["degraded"] is False and ask._answer_cache
+
+    def unexpected_execution(*_args, **_kwargs):
+        pytest.fail("cloud ask without a key entered model execution")
+
+    env["monkeypatch"].setattr(ask.model_scopes, "execution", unexpected_execution)
+    cached_answers = list(ask._answer_cache.items())
+    for key in ("", " \t "):
+        env["monkeypatch"].setitem(config._cache, "zhipu_api_key", key)
+        response = client.post("/api/ask", json={"question": "防水", "k": 10})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["degraded"] is True and "未经模型归纳" in body["answer"]
+        assert body["refs"] == second["refs"] and body["conflicts"] == second["conflicts"]
+        assert len(seen) == 2 and list(ask._answer_cache.items()) == cached_answers
 
 
 def test_local_answer_cache_cannot_be_reused_on_cloud(env):

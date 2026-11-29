@@ -135,6 +135,10 @@ def _encoded(value):
     return sync_state._bounded(value, maximum=MAX_RECORD_BYTES, nodes=4096, depth=24)
 
 
+def _decode_record(raw):
+    return sync_state._decode_bounded(raw, maximum=MAX_RECORD_BYTES, nodes=4096, depth=24)
+
+
 def digest(value):
     with _errors():
         return hashlib.sha256(_encoded(value)).hexdigest()
@@ -349,20 +353,31 @@ def _record(kind, value, activation):
 
 
 def record_ref(record):
+    return _record_ref(record)
+
+
+def _record_ref(record, record_digest=None):
     with _errors():
-        return {"format_version": 1, "record_kind": record["record_kind"], "record_id": record["record_id"], "record_sha256": digest(record)}
+        if record_digest is None:
+            record_digest = digest
+        return {"format_version": 1, "record_kind": record["record_kind"], "record_id": record["record_id"],
+                "record_sha256": record_digest(record)}
 
 
-def _resolve_record(entries, ref):
+def _resolve_record(entries, ref, *, record_digest=None):
     _ref(ref)
+    if record_digest is None:
+        record_digest = digest
     folders = {"origin": "origins", "control": "controls", "recovery_intent": "requests", "recovery_receipt": "receipts", "publication": "publications"}
     item = entries[folders[ref["record_kind"]]].get(ref["record_id"])
-    if item is None or item["state"] != "committed" or digest(item["record"]) != ref["record_sha256"]:
+    if item is None or item["state"] != "committed" or record_digest(item["record"]) != ref["record_sha256"]:
         _fail("REFERENCE_MISSING")
     return item["record"]
 
-def _record_relations(entries, *, check=None):
+def _record_relations(entries, *, check=None, record_digest=None):
     check = check or (lambda: None)
+    if record_digest is None:
+        record_digest = digest
     outcomes = {}
     admissions = {}
     originals = {}
@@ -385,13 +400,13 @@ def _record_relations(entries, *, check=None):
             value = item["record"]
             basis = value["creation_basis"]
             if basis["origin_ref"] is not None:
-                origin = _resolve_record(entries, basis["origin_ref"])
+                origin = _resolve_record(entries, basis["origin_ref"], record_digest=record_digest)
                 if origin["core_sha256"] != value["core_sha256"]:
                     _fail("CREATION_MISMATCH")
             if basis["admission_ref"] is not None:
                 ref = basis["admission_ref"]
                 receipt = entries["receipts"].get(ref["admission_id"])
-                if receipt is None or receipt["state"] != "committed" or digest(receipt["record"]) != ref["record_sha256"]:
+                if receipt is None or receipt["state"] != "committed" or record_digest(receipt["record"]) != ref["record_sha256"]:
                     _fail("REFERENCE_MISSING")
                 result = receipt["record"]["result"]
                 if any(result.get(key) != ref[key] for key in ("admission_id", "core_sha256", "request_sha256", "admission_sha256")):
@@ -434,7 +449,7 @@ def _record_relations(entries, *, check=None):
             admissions[branch] = normalized["admission_id"]
     if any(item["record"]["format_version"] == 2 for folder in entries.values() for item in folder.values()):
         from .sync_source_readmit_local2 import record_relations2
-        record_relations2(entries, check=check)
+        record_relations2(entries, check=check, record_digest=record_digest)
 
 def _public_result_shape(value, activation):
     """Validate standalone result types; original request binding is separate."""
@@ -483,7 +498,7 @@ def _public_result_shape(value, activation):
         _fail()
 
 
-def _projection_dependencies(entries, check):
+def _projection_dependencies(entries, check, *, record_digest):
     """Resolve local before-image refs; remote/SQL refs remain observations."""
     for item in entries["requests"].values():
         check()
@@ -494,14 +509,14 @@ def _projection_dependencies(entries, check):
             for name in ("origin", "defer", "resume", "failure", "publication"):
                 ref = authority[name]
                 if ref is not None:
-                    record = _resolve_record(entries, ref)
+                    record = _resolve_record(entries, ref, record_digest=record_digest)
                     if record["core_sha256"] != value["core_sha256"]:
                         _fail("CREATION_MISMATCH")
         ref = before["admission_ref"]
         if ref is not None:
             record = entries["receipts"].get(ref["admission_id"])
             if (record is None or record["state"] != "committed"
-                    or digest(record["record"]) != ref["record_sha256"]):
+                    or record_digest(record["record"]) != ref["record_sha256"]):
                 _fail("REFERENCE_MISSING")
             result = record["record"]["result"]
             if (ref["core_sha256"] != value["core_sha256"]
@@ -690,6 +705,7 @@ def pure_projection(payload, *, binding, owner_profile_sha256):
         if sum(len(values) for values in payload["records"].values()) > MAX_RECORDS:
             _fail("COUNT_LIMIT")
         entries = {kind: {} for kind in KINDS}
+        verified_digests = {}
         previous_sha, count = digest(activation), 0
         for ordinal, event in enumerate(journal, 1):
             check(event)
@@ -701,7 +717,10 @@ def pure_projection(payload, *, binding, owner_profile_sha256):
                 _fail("JOURNAL_INVALID")
             _uuid(event["key"])
             record = _record(event["kind"], event["record"], activation)
-            if record["record_id"] != event["key"] or digest(record) != event["record_sha256"]:
+            if record["record_id"] != event["key"]:
+                _fail("JOURNAL_INVALID")
+            record_sha256 = digest(record)
+            if record_sha256 != event["record_sha256"]:
                 _fail("JOURNAL_INVALID")
             previous = entries[event["kind"]].get(event["key"])
             if previous is None:
@@ -712,7 +731,10 @@ def pure_projection(payload, *, binding, owner_profile_sha256):
                     _fail("COUNT_LIMIT")
             elif previous["state"] != "reserved" or event["state"] != "committed" or previous["record"] != record:
                 _fail("JOURNAL_INVALID")
+            else:
+                del verified_digests[id(previous["record"])]
             entries[event["kind"]][event["key"]] = {"state": event["state"], "record": record}
+            verified_digests[id(record)] = (record, record_sha256)
             previous_sha = digest(event)
         latest = {"format_version": 1, "facility_id": activation["facility_id"], "ordinal": len(journal), "sha256": previous_sha}
         if payload["db_head"] != latest or payload["checkpoint_head"] != latest:
@@ -728,8 +750,16 @@ def pure_projection(payload, *, binding, owner_profile_sha256):
                 if actual[key] != item["record"]:
                     _fail("RECORD_INVALID")
                 rows.append(public_record_projection(kind, actual[key], state=item["state"], activation=activation))
-        _record_relations(entries, check=check)
-        _projection_dependencies(entries, check)
+
+        def record_digest(record):
+            # Only reuse the digest of the detached record validated in this projection.
+            verified = verified_digests.get(id(record))
+            if verified is not None and verified[0] is record:
+                return verified[1]
+            return digest(record)
+
+        _record_relations(entries, check=check, record_digest=record_digest)
+        _projection_dependencies(entries, check, record_digest=record_digest)
         check()
         return {"format_version": 1, "facility_id": activation["facility_id"],
             "binding": {key: binding[key] for key in _PUBLIC_BINDING_FIELDS},
@@ -1161,7 +1191,7 @@ class AuthorityGuard:
         sync_state._write(directory, name, raw, immutable=immutable)
         self._check()
 
-    def _read(self, directory, name, *, pin=True):
+    def _read(self, directory, name, *, pin=True, with_digest=False, verified_record=None):
         self._check()
         key = (directory.path, name)
         existing = self.pin_index.get(key) if pin else None
@@ -1188,17 +1218,23 @@ class AuthorityGuard:
             self.total_bytes += len(raw)
             if self.total_bytes > MAX_TOTAL_BYTES:
                 _fail("BYTES_LIMIT")
-            value = sync_state._decode(raw)
-            if _encoded(value) != raw:
-                _fail("RECORD_INVALID")
+            if verified_record is not None and raw == verified_record[2]:
+                # This exact body was bounded and encoded while validating
+                # its journal event in the current observation.
+                value = verified_record[0]
+            else:
+                value, encoded = _decode_record(raw)
+                if encoded != raw:
+                    _fail("RECORD_INVALID")
+            observed_digest = hashlib.sha256(raw).digest() if pin or with_digest else None
             if pin and existing is None:
-                evidence = (directory, name, stream, _signature(after), _signature(entry), hashlib.sha256(raw).digest())
+                evidence = (directory, name, stream, _signature(after), _signature(entry), observed_digest)
                 self.pins.append(evidence)
                 self.pin_index[key] = evidence
-            elif existing is not None and hashlib.sha256(raw).digest() != existing[-1]:
+            elif existing is not None and observed_digest != existing[-1]:
                 _fail("CHANGED")
             self._check()
-            return value
+            return (value, observed_digest.hex()) if with_digest else value
         finally:
             if not pin:
                 stream.close()
@@ -1441,12 +1477,13 @@ class AuthorityGuard:
         # List after the bounded scandir; all entries must form this exact chain.
         names = sorted(name for name in journal.names() if not _PART.fullmatch(name))
         entries = {kind: {} for kind in KINDS}
+        verified_records = {}
         hashes = [_digest(activation)]
         events = []
         for ordinal, name in enumerate(names, 1):
             if name != f"{ordinal:08d}.json":
                 _fail("JOURNAL_INVALID")
-            event = self._read(journal, name)
+            event, event_digest = self._read(journal, name, with_digest=True)
             _exact(event, _JOURNAL_FIELDS)
             if (type(event["format_version"]) is not int or event["format_version"] != 1
                     or type(event["ordinal"]) is not int or event["ordinal"] != ordinal
@@ -1455,20 +1492,35 @@ class AuthorityGuard:
                     or event["state"] not in {"reserved", "committed"}):
                 _fail("JOURNAL_INVALID")
             _uuid(event["key"])
-            record = _record(event["kind"], event["record"], activation)
-            if record["record_id"] != event["key"] or event["record_sha256"] != _digest(record):
-                _fail("JOURNAL_INVALID")
+            record_sha256 = event["record_sha256"]
             previous = entries[event["kind"]].get(event["key"])
+            record = None
+            if previous is not None and previous["state"] == "reserved" and event["state"] == "committed":
+                known, known_sha256, known_bytes = verified_records[id(previous["record"])]
+                # Both events were read and checked independently. Reuse the
+                # pure record validation only for the exact same canonical body.
+                if record_sha256 == known_sha256 and _encoded(event["record"]) == known_bytes:
+                    record, record_bytes = known, known_bytes
+            if record is None:
+                record = _record(event["kind"], event["record"], activation)
+                if record["record_id"] != event["key"]:
+                    _fail("JOURNAL_INVALID")
+                record_bytes = _encoded(record)
+                if record_sha256 != hashlib.sha256(record_bytes).hexdigest():
+                    _fail("JOURNAL_INVALID")
             if previous is None:
                 if event["state"] != "reserved":
                     _fail("JOURNAL_INVALID")
             elif previous["state"] != "reserved" or event["state"] != "committed" or previous["record"] != record:
                 _fail("JOURNAL_INVALID")
+            else:
+                del verified_records[id(previous["record"])]
             entries[event["kind"]][event["key"]] = {"state": event["state"], "record": record}
+            verified_records[id(record)] = (record, record_sha256, record_bytes)
             if sum(len(values) for values in entries.values()) > MAX_RECORDS:
                 _fail("COUNT_LIMIT")
             events.append(event)
-            hashes.append(_digest(event))
+            hashes.append(event_digest)
         latest = self._head(activation, len(events), hashes[-1])
         for head in heads:
             if head["ordinal"] > len(events) or hashes[head["ordinal"]] != head["sha256"]:
@@ -1513,18 +1565,28 @@ class AuthorityGuard:
             allowed = {key + ".json" for key in entries[kind]}
             _names(directory, lambda name: name in allowed, MAX_RECORDS, self._check, verify_directory=self._verify_directory)
             for key, entry in entries[kind].items():
+                record = entry["record"]
                 try:
-                    actual = self._read(directory, key + ".json")
+                    actual = self._read(directory, key + ".json",
+                        verified_record=verified_records[id(record)])
                 except FileNotFoundError:
                     if entry["state"] == "committed":
                         _fail("RECORD_MISSING")
                     incomplete.append((kind, key))
                     continue
-                if actual != entry["record"]:
+                if actual != record:
                     _fail("RECORD_INVALID")
                 if entry["state"] != "committed":
                     incomplete.append((kind, key))
-        self._relations(entries)
+        def record_digest(record):
+            # Reuse only the SHA checked for this exact decoded record in this
+            # observation. Keep the object attached to its identity key.
+            verified = verified_records.get(id(record))
+            if verified is not None and verified[0] is record:
+                return verified[1]
+            return digest(record)
+
+        self._relations(entries, record_digest=record_digest)
         self.verify()
         observed = {"contract": activation, "entries": entries, "incomplete": incomplete,
                     "head": None if readonly and lagging else latest, "ledger": ledger}
@@ -1722,8 +1784,8 @@ class AuthorityGuard:
             return {"request": deepcopy(pending["defer_request"]), "receipt": receipt}
         _fail("PARENT_RECEIPT_REQUIRED")
 
-    def _relations(self, entries):
-        return _record_relations(entries)
+    def _relations(self, entries, *, record_digest=None):
+        return _record_relations(entries, record_digest=record_digest)
 
     def _receipt_route17(self, record, *, entries):
         """Classify original wire1 facts before any journal/head mutation.

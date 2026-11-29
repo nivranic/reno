@@ -13,6 +13,9 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("bounded library reading sessions", () => {
   it("only persists after backend identity, and restores completed snapshots without requests", async () => {
+    const response = makeAsk("防水");
+    delete response.refs[0].ms;
+    api.postAsk.mockResolvedValueOnce(response);
     let store = await open();
     store.patchAsk({ draft: "anonymous" });
     expect(sessionStorage.length).toBe(0);
@@ -24,6 +27,7 @@ describe("bounded library reading sessions", () => {
     vi.resetModules(); store = await open();
     store.initializeReadingNamespace("library-a");
     expect(store.getReadingState().ask.turns).toHaveLength(2);
+    expect(store.getReadingState().ask.turns[1].response?.refs[0].ms).toBeUndefined();
     expect(store.getReadingState().ask.draft).toBe("地暖条件");
     expect(api.postAsk).toHaveBeenCalledTimes(1);
   });
