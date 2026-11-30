@@ -186,6 +186,7 @@ export interface SearchResponse {
   page_size?: number;
   total?: number;
   has_more?: boolean;
+  material_relevance?: "normal" | "weak";
   kb_revision?: number;
 }
 

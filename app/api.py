@@ -519,7 +519,7 @@ def search(q: str = "", category: str = "", space: str = "", stage: str = "",
     con = db.connect()
     try:
         con.execute("BEGIN")
-        from reno.ask import retrieve
+        from reno.ask import material_relevance, retrieve
         atoms = review.annotate_atoms(con, db.all_atoms(con, public=True), public=True,
                                       include_fingerprints=False)
         atoms_by_id = {atom["id"]: atom for atom in atoms}
@@ -532,7 +532,9 @@ def search(q: str = "", category: str = "", space: str = "", stage: str = "",
         start = (page - 1) * page_size
         return {"results": [_search_row(a, titles) for a in rows[start:start + page_size]],
                 "page": page, "page_size": page_size, "total": len(rows),
-                "has_more": start + page_size < len(rows), **db.knowledge_version(con)}
+                "has_more": start + page_size < len(rows),
+                "material_relevance": material_relevance(rows, q.strip()) if q.strip() else "normal",
+                **db.knowledge_version(con)}
     finally:
         con.close()
 

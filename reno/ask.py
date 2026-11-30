@@ -314,6 +314,11 @@ def _material_relevance(atoms, question):
     return "weak"
 
 
+def material_relevance(atoms, question):
+    """Public alias of the weak-material flag, shared by /api/search."""
+    return _material_relevance(atoms, question)
+
+
 def ask(question: str, history: list[dict] | None = None, k: int = 24,
         context_snapshot: dict | None = None, project_id: str | None = None,
         context_revision: int | None = None) -> dict:

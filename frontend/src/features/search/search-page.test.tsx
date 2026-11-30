@@ -24,6 +24,26 @@ describe("SearchPage (MSW-backed)", () => {
     expect(link?.getAttribute("href")).toMatch(/\/videos\/BVmock000\?t=\d+/);
   });
 
+  it("warns when the results only share stray characters with the query", async () => {
+    const row = makeSearch("防水").results[0];
+    server.use(http.get("/api/search", () => HttpResponse.json({
+      results: [row], total: 1, has_more: false, material_relevance: "weak",
+    })));
+    renderWithApp(<SearchPage />);
+    await userEvent.setup().type(screen.getByLabelText("搜索知识原子"), "贷款利率是多少{Enter}");
+
+    expect(await screen.findByText(/只有个别字面重合，可能不是你要找的内容/)).toBeInTheDocument();
+  });
+
+  it("does not warn for an ordinary matching query", async () => {
+    const user = userEvent.setup();
+    renderWithApp(<SearchPage />);
+    await user.type(screen.getByLabelText("搜索知识原子"), "防水");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByText(/条结果/)).toBeInTheDocument());
+    expect(screen.queryByText(/只有个别字面重合/)).not.toBeInTheDocument();
+  });
+
   it("links an untimed result to the source without a seek and still seeks zero", async () => {
     const row = makeSearch("防水").results[0];
     server.use(http.get("/api/search", () => HttpResponse.json({ results: [

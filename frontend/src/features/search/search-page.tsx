@@ -201,6 +201,11 @@ export default function SearchPage() {
           <p className="mb-2.5 text-[12.5px] text-muted">
             共 {results.data!.total ?? results.data!.results.length} 条结果 · 本页 {results.data!.results.length} 条{!q.trim() ? " · 筛选浏览" : ""}
           </p>
+          {q.trim() && results.data!.material_relevance === "weak" && (
+            <p className="mb-2.5 rounded-ctl border border-st-wait/30 bg-st-wait/5 px-3 py-2 text-[12.5px] text-st-wait">
+              以下条目与搜索词只有个别字面重合，可能不是你要找的内容。
+            </p>
+          )}
           <div className="space-y-2">
             {results.data!.results.map((r) => (
               <ResultCard key={r.id} row={r} tokens={tokens} />

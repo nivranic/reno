@@ -74,6 +74,21 @@ def test_filter_applies_before_retrieval_cap_and_empty_query_browses(env):
     assert not ({a["id"] for a in first["results"]} & {a["id"] for a in second["results"]})
 
 
+def test_search_reports_weak_material_only_for_long_low_overlap_queries(env):
+    con, client = env
+    # browsing without a query and a short query stay normal
+    assert client.get("/api/search", params={"space": "卫生间"}).json()["material_relevance"] == "normal"
+    assert client.get("/api/search", params={"q": "防水"}).json()["material_relevance"] == "normal"
+
+    # one shared bigram out of a longer question is the weak case
+    with con:
+        con.execute("UPDATE knowledge_atom SET subject=NULL, claim='利率上调', reason='' WHERE id='a159'")
+        db.fts_sync_atoms(con, ["a159"])
+    weak = client.get("/api/search", params={"q": "贷款利率是多少"}).json()
+    assert [atom["id"] for atom in weak["results"]] == ["a159"]
+    assert weak["material_relevance"] == "weak"
+
+
 def test_subject_only_evidence_is_found_after_a_literal_claim_match(env):
     con, client = env
     with con:
