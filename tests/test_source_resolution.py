@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from reno import source_resolution as adapter, source_resolution_contract as codec, sync_sources
+from reno import (source_resolution as adapter, source_resolution_contract as codec,
+                  sync_client_transport, sync_sources)
 
 URL = "https://www.bilibili.com/video/BV13x41117TL?p=2"
 SHORT = "https://b23.tv/short?x=1&x=2"
@@ -292,6 +293,31 @@ def test_original_transport_still_has_single_pinned_connection_no_internal_retry
         assert observed[0]["ssl_context"].verify_mode == adapter.sync_sources.ssl.CERT_REQUIRED
     finally:
         transport.close()
+
+
+def test_source_header_transport_reuses_one_process_ssl_context(monkeypatch):
+    builds, contexts = [], []
+    real = sync_client_transport.ssl.create_default_context
+    def build(*args, **kwargs):
+        builds.append(kwargs)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(sync_client_transport.ssl, "create_default_context", build)
+    monkeypatch.setattr(sync_client_transport, "_SSL_CONTEXT", None)
+    original_pool = sync_sources.httpcore.ConnectionPool
+    def pool(**kwargs):
+        contexts.append(kwargs["ssl_context"])
+        return original_pool(**kwargs)
+    monkeypatch.setattr(sync_sources.httpcore, "ConnectionPool", pool)
+    value = prepared(plan("headers"))
+    transports = [sync_sources._HeaderTransport(value.deadline, value.check) for _ in range(2)]
+    try:
+        assert len(builds) == 1 and len(contexts) == 2
+        assert contexts[0] is contexts[1]
+        assert contexts[0].verify_mode == adapter.sync_sources.ssl.CERT_REQUIRED
+        assert contexts[0].check_hostname is True
+    finally:
+        for transport in transports:
+            transport.close()
 
 
 def test_actual_original_http_parser_and_literal_socket_backend_without_a_second_dns(monkeypatch):

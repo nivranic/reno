@@ -32,8 +32,8 @@ def _client_ssl_context():
 
     Building it costs roughly 0.16-0.47 s on Windows (the PEM bundle is parsed
     and the system store consulted), and every request used to pay that cost
-    because each DeadlineTransport owns its pool. Verification options and the
-    CA bundle are unchanged; the shared context is only used to wrap outgoing
+    because each transport owns its pool. Verification options and the CA
+    bundle are unchanged; the shared context is only used to wrap outgoing
     client connections, which SSLContext supports from multiple threads.
     """
     global _SSL_CONTEXT

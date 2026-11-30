@@ -27,11 +27,11 @@ import uuid
 
 import httpx
 import httpcore
-import certifi
 
 from . import config, storage_lifecycle
 from .sync_claims import (_origin_digest, _platform, _stamp, _video_reference, validate_origin,
                           validate_resource_identity)
+from .sync_client_transport import _client_ssl_context
 from .sync_media import _Directory, _rename_new
 from .sync_protocol import MAX_MEDIA_BYTES, SyncError, _json_bytes, validate_ingest_url
 
@@ -139,8 +139,10 @@ class _DeadlineBackend(httpcore.NetworkBackend):
 class _HeaderTransport(httpx.BaseTransport):
     """HTTPX adapter using public httpcore APIs; bodies are closed, never read."""
     def __init__(self, deadline, check):
+        # One transport per header request; reusing the process context keeps the
+        # pinned-CA handshake identical without re-parsing the bundle (~0.6 s/call).
         self.pool = httpcore.ConnectionPool(
-            ssl_context=ssl.create_default_context(cafile=certifi.where()),
+            ssl_context=_client_ssl_context(),
             network_backend=_DeadlineBackend(deadline, check),
             max_connections=1, max_keepalive_connections=0, http2=False, retries=0)
 
