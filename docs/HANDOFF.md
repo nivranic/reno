@@ -22,11 +22,12 @@
 - 整文件第三次复跑仍失败（`1 failed, 2 passed`，409.44 秒；日志 `083537b0…623e`），失败点在 **requests/readmit 发布**的第二次生产者核验（`create_current_readmit17_locked` → `ReadmitIntentProducer2.check` → `_advance_creation` → `_verify_creation_readonly_sql` → `owner._check`），不是保留修订所在的 controls 创建点。该轮主机没有新增压测负载，说明 437～439 秒的三次通过不是稳定余量，保留的修订本身未被推翻。[第三次复跑与归因](../data/t16-admitted-resume-double-20261130/CURRENT-STATUS-01.md)
 - 用只读探针给 17 次发布分段（`timing_plugin_3.py`，不改产品源码）：controls 发布 3.09 → 4.90 → 6.60 秒、readmit 2.40 → 4.39 → 4.95 秒，随测试推进单调增长。6.60 秒那次 `StorageGuard.verify` **7,489 次、3.09 秒**约一半；`require_guard` 调用者直方图为 `_Ownership.verify:1095` 3,613 次与 `_own_completed_capture_locked.check:1035` 3,453 次成对，即每个捕获 pin 两次物理锁组核验。探针轮因探针自身开销在 181.51 秒更早失败于 `reconcile_recovery17_locked` 的捕获 `verify_source`。夹具实测：失败时 168 个文件、53 条 journal（探针轮 141/34），记录数增长直接抬高单次操作成本。[分段数据](../data/t16-admitted-resume-double-20261130/publish-phases-3.json)
 - 期限问题的现状：保留修订正确但不提供余量；在不改两次物理锁核验、不改 10 秒期限、不改测试正文的前提下，要稳定通过需要按批次压缩锁组核验或降低单次核验常数成本，二者都属于需要单独取证的架构改动，本轮未按推测接入。接下来要么给出该架构候选的取证计划，要么先把这条记为“负载敏感的已知失败”继续其余验收。
-- 下一条：先用只读探针在**失败的那一次操作**（readmit/controls 发布或 `reconcile_recovery17_locked` 捕获）上比较“每次 `StorageGuard.verify` 的常数成本”与“每操作核验次数”两条候选的实测收益，再决定是否值得做架构改动；不改 10 秒期限、两次物理锁核验与测试正文。产品侧的真实导入 worker 冒烟已在本轮新候选上两次通过（见下），可继续补目标机部署与真实模型；Ubuntu 矩阵仍缺 Linux venv/依赖。
+- 下一条：先用只读探针在**失败的那一次操作**（readmit/controls 发布或 `reconcile_recovery17_locked` 捕获）上比较“每次 `StorageGuard.verify` 的常数成本”与“每操作核验次数”两条候选的实测收益，再决定是否值得做架构改动；不改 10 秒期限、两次物理锁核验与测试正文。产品侧的真实导入 worker 冒烟已在新候选上两次通过、Ubuntu 后端矩阵已补齐（见下），可继续补目标机部署、真实模型与 Ubuntu 前端/部署驱动。
 - 从交付提交重建本地离线候选 `data/release-candidates/2026-11-30-delivery/`：299 份生产输入与旧候选逐字节相同，逐份核对 `13c996b` Git blob（8 份工作区 CRLF 差异归一后一致）；前端在交付源码上重新构建，49 份资源、171 份前端源码 blob 绑定。隔离 Home 冒烟通过：`reno init-db` 退出 0、schema 17、49/49 HTTP 资源摘要一致、无 token 401、带 token 健康 200、检索/报告 200、SQLite 完整性 `ok`、外键违规 0、正常停机且监听关闭。源码包 `00ed45fa…a2420`，前端包 `bd14f3fc…2519`，构建回执 `f79d9b21…0bd4`，启动回执 `677ff765…dab5`。[构建回执](../data/release-candidates/2026-11-30-delivery/result.json) · [启动回执](../data/release-candidates/2026-11-30-delivery/smoke.json)
 - 新候选补跑**真实导入 worker** 冒烟并两次通过：[smoke_import_worker.py](../data/release-candidates/2026-11-30-delivery/smoke_import_worker.py) 解包核对 299+49 份摘要，独立 Home、候选自带 `reno init-db` 退出 0，in-process 起真实环回服务与候选 worker，仅把 `reno.ingest._ytdlp` 换成分平台固定 stderr 的内存替身。抖音与小红书链接均 HTTP 202 后按固定提示失败（`can_retry=true`），同 `request_id` 同链接重放返回同一 `task_id`，同 `request_id` 改链接 409 `IDEMPOTENCY_KEY_REUSED`，失败任务显式 retry 202 并再次给同一提示；库内 3 任务 3 回执、完整性 ok、外键 0、`migration_version=17`、worker 租约释放、监听关闭。回执 `01240706…2b5d`，日志 `7921a39e…b412`。[冒烟回执](../data/release-candidates/2026-11-30-delivery/smoke-import.json)
 - 产品检索与问答评测模块本轮在隔离短路径库通过：`tests/test_product_retrieval.py tests/test_product_question_evaluation.py` 共 **36 项通过**，27.84 秒，退出 0，夹具已清理。该结果是产品检索规则与评测集的回归，不等同于真实采集新样本或真实模型问答。
-- A16 实体手机本轮未执行：本机 `adb` 不在 PATH，未观察到已连接设备；真机中文输入、相机、前后台/恢复和现场工序仍待有设备时按 `docs/mobile-h5-checklist.md` 进行。跨平台矩阵本轮也未执行：WSL Ubuntu 24.04 存在，但只有 CPython 3.12.3 且无 Linux venv/依赖；Windows 侧调度单项与整文件曾有通过，但第三次整文件复跑已失败，见上文期限归因，整套跨平台验收仍待补。
+- 跨平台矩阵本轮补上了 Ubuntu 一侧：WSL Ubuntu 24.04.2 + 既有 Linux CPython 3.12.10 测试 venv（依赖版本与 `requirements.txt` 一致），直接跑同一工作区。短回归 49 项通过（27.82 秒）、调度整文件 **3 项通过**（190.45 秒）、相邻四套件 **103 项通过**（313.34 秒），均退出 0。同一天同一提交，Windows 调度套件 409–439 秒且第三次失败；这与文件系统调用成本差异一致，但 Windows 仍是目标平台。Ubuntu 前端、部署驱动与目标机部署未跑。[矩阵回执](../data/t16-admitted-resume-double-20261130/CURRENT-STATUS-01.md)
+- A16 实体手机本轮未执行：本机 `adb` 不在 PATH，未观察到已连接设备；真机中文输入、相机、前后台/恢复和现场工序仍待有设备时按 `docs/mobile-h5-checklist.md` 进行。WSL 内早期会话遗留的临时目录（`/var/tmp/reno-ci-runtime-20261128.Vlhznp` 1.5 GB、`/var/tmp/reno-s07-linux-ZYxWBz2x` 18 GB、`/var/tmp/reno-current-backend-1m_5dg0a` 887 MB）不是本轮产物，未删除，待用户决定。
 
 ### 接手后立即执行
 
@@ -53,7 +54,7 @@ try {
 | 优先顺序 | 能力 | 下一项验收 |
 | --- | --- | --- |
 | 1 | 本地可用版、可靠采集和检索 | 从交付提交构建候选，复验正常 Home 启动、实际导入、可定位证据与报告。延续公开案例的小样本检索对照，补同义问法与无材料问题。真实模型、VLM 和抖音下载各自补实证。 |
-| 2 | 恢复与跨平台发布 | 先定位 Windows 原期限失败，再用同一提交补 Windows 和 Ubuntu 的回归矩阵。9 项授权的 Nginx/TLS 环回测试已通过并清退。目标机部署、公网 TLS 和现用实例切换需单独验收。 [部署手册](deploy.md) |
+| 2 | 恢复与跨平台发布 | Windows 原期限失败已定位到共享 `publish` 的重复校验，但复跑余量不足（详见上文归因）；Ubuntu 后端回归矩阵已通过（49+3+103 项）。9 项授权的 Nginx/TLS 环回测试已通过并清退。目标机部署、公网 TLS 和现用实例切换需单独验收。 [部署手册](deploy.md) |
 | 3 | 移动现场试用 | Android 模拟器已覆盖原生相机、拼音选字及 IndexedDB 强停后恢复。沿 A16 用实体手机核对中文输入、相机、前后台、恢复和同请求重试，再用真实材料完成一个现场工序。 [移动验收](mobile-h5-checklist.md) |
 | 4 | 个人主实例与可撤销分享 | 已有隔离冷启动续作、提交和重启证据。完成正常产品写入入口、原主持久停写、切主、撤销传播和回退，逐项留原回执。 [权威接口](personal-authority-status.md) |
 | 5 | 兼容性及条件功能 | P06 继续核实七份历史原始来源。T16 从最新 General 工作包的 `NEXT.md` 和 `STATUS.json` 确认断点，完成 selector 与产品导入证据。T15 已做模拟，等有真实报价与对应变更再验。 [General 历史断点](AGENT-HANDOFF-2026-11-21.md) · [长期方案](plans/2026-09-30-product-evolution.md) |
