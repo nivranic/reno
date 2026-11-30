@@ -266,6 +266,7 @@ export interface AskResponse {
   refs: AskRef[];
   conflicts: AskConflictInfo[];
   degraded?: boolean;
+  material_relevance?: "normal" | "weak";
   generated_at?: string;
   kb_revision?: number;
   request_id?: string;

@@ -44,6 +44,19 @@ describe("AskPage", () => {
     expect(chip.closest("a")).toHaveAttribute("href", "/videos/BVmock000?t=210000");
     // input cleared after send
     expect(box).toHaveValue("");
+    // a normal-material answer carries no weak hint
+    expect(screen.queryByText(/只有个别字面重合/)).not.toBeInTheDocument();
+  });
+
+  it("warns on a weak-material answer that did produce a model reply", async () => {
+    const weak = { ...makeAsk("贷款利率是多少"), degraded: false, material_relevance: "weak" as const };
+    server.use(http.post("/api/ask", () => Response.json(weak)));
+    renderWithApp(<AskPage />);
+    await userEvent.setup().type(screen.getByLabelText("问题输入框"), "贷款利率是多少{Enter}");
+
+    expect(await screen.findByText(/只有个别字面重合，回答可能缺少直接依据/)).toBeInTheDocument();
+    // the weak hint is not the degraded notice; both stay distinguishable
+    expect(screen.queryByText(/本次为检索降级结果/)).not.toBeInTheDocument();
   });
 
   it("keeps unknown and missing citation times apart from a real start at zero", async () => {

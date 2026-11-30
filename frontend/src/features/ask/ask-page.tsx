@@ -174,6 +174,9 @@ export default function AskPage() {
             ) : (
               <div className="max-w-[92%] rounded-panel rounded-bl-sm border border-line bg-surface px-4 py-3">
                 {t.response?.degraded && <p className="mb-2 text-[12px] text-st-wait">本次为检索降级结果，未生成模型回答。</p>}
+                {!t.response?.degraded && t.response?.material_relevance === "weak" && (
+                  <p className="mb-2 text-[12px] text-st-wait">检索到的条目与问题只有个别字面重合，回答可能缺少直接依据，请核对原片。</p>
+                )}
                 {t.response?.generated_at && <p className="mb-2 text-[11px] text-muted">生成于 {t.response.generated_at} · 知识版本 {t.response.kb_revision ?? "未知"}</p>}
                 <p className="mb-2 text-[11px] text-muted">本回答使用：{conditionsText(t.context?.context_snapshot ?? {})}{!conditionsEqual(t.context?.context_snapshot, ask.context?.context_snapshot) ? "（本次条件已修改，旧回答未重算）" : ""}</p>
                 {t.response?.conflicts && <RelationNotices relations={t.response.conflicts.map((row) => ({ ...row, id: row.cluster_id }))} snapshotLabel="回答生成时" />}
