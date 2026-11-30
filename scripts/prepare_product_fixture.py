@@ -100,8 +100,16 @@ def prepare(root: Path, port: int = 18765, *, include_reconciliation: bool = Fal
                     "INSERT INTO evidence_ref(atom_id,video_id,modality,source_item_id,start_ms,end_ms,evidence_text,weight) "
                     "VALUES(?,?,?,?,?,?,?,?)", (atom["id"], vid, "asr", sid, ms, ms + 1500, atom["claim"], 1.0))
             # Keep an OCR subset for the existing workbench modality filter test.
-            con.execute("INSERT INTO ocr_span(id,video_id,start_ms,end_ms,text,conf,frame_ids_json) "
-                        "VALUES(?,?,?,?,?,?,?)", ("qa_ocr", "BVQA00000001", 2000, 2500, "人工验收样本", 1.0, "[]"))
+            # One span per QA video, because that test picks the video with the
+            # most atoms (the reconciliation sample included) and disables OCR
+            # expecting the fused event stream to shrink. Text stays in the
+            # synthetic namespace so product search totals do not move.
+            for number in range(1, 7):
+                con.execute(
+                    "INSERT INTO ocr_span(id,video_id,start_ms,end_ms,text,conf,frame_ids_json) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (f"qa_ocr_{number}", f"BVQA{number:08d}", 2000, 2500,
+                     f"验收画面文字 {number:02d}", 1.0, "[]"))
             con.execute("INSERT INTO knowledge_cluster(cluster_id,canonical_topic,relation,members_json,linked_conflict,created_at) "
                         "VALUES(?,?,?,?,?,?)", ("clu_qa_height", "防水高度建议分歧", "conflicting",
                         db.j(["qa_waterproof_height_a", "qa_waterproof_height_b"]), "cfl_qa_height", db.now()))

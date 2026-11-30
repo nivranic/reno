@@ -55,6 +55,12 @@ def add_reconciliation_fixture(con, instance):
         atom_id = atom(label, f"对账样本旧内容 {number:02d}")
         event(label, atom_id, f"2024-01-01T00:00:{number:02d}.000Z")
         con.execute("UPDATE knowledge_atom SET claim=? WHERE id=?", (f"对账样本新内容 {number:02d}", atom_id))
+    # The workbench modality filter test picks the richest video; give this
+    # synthetic reconciliation sample one OCR event so disabling OCR shrinks
+    # the fused stream. It carries no review state and changes no summary.
+    con.execute("INSERT INTO ocr_span(id,video_id,start_ms,end_ms,text,conf,frame_ids_json) "
+                "VALUES(?,?,?,?,?,?,?)", ("qa_reconcile_ocr", video, 4000, 4600,
+                                          "对账样本画面文字", 1.0, "[]"))
     missing = atom("missing", "对账目标已缺失，历史来源仍可读")
     event("missing", missing, "2024-02-01T00:00:00.000Z")
     remove_atom(missing)
