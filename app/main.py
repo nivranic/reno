@@ -9,6 +9,7 @@ Two UIs share this app and the same /api:
 "classic". See docs/frontend-migration.md for the rollback procedure.
 """
 from pathlib import Path
+import sys
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +32,7 @@ def create_app(*, start_worker: bool = False) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         from reno import storage_admin, worker
+        from reno.storage_lifecycle import StorageLifecycleError
         from starlette.concurrency import run_in_threadpool
 
         try:
@@ -38,7 +40,15 @@ def create_app(*, start_worker: bool = False) -> FastAPI:
                 db.initialize()
             # Member setup validates schema, then creates/enrolls new roots.
             # Ordinary configuration reads and requests never perform setup.
-            await run_in_threadpool(storage_admin.setup)
+            try:
+                await run_in_threadpool(storage_admin.setup)
+            except StorageLifecycleError as exc:
+                # A library copied from another machine (NTFS keeps 0777) is the
+                # usual cause; name the read-only command that shows the fix
+                # before the raw traceback scrolls the reason away.
+                print(f"[serve] storage roots not ready: {exc.code}; "
+                      "run: reno storage-status --detail", file=sys.stderr, flush=True)
+                raise
             if start_worker:
                 # Acquiring the worker lease writes SQLite. Finish membership
                 # validation before this process starts any queue activity.
