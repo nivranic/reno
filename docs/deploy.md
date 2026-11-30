@@ -110,6 +110,15 @@ scp reno-data.tgz reno-dist.tgz user@server:/tmp/
   `STORAGE_NOT_INITIALIZED`，属预期，`reno serve` 启动时会创建）；服务起来后再跑
   应返回 0 且 `verdict: ok`。**若报 `ImportError`，说明包漏了模块，不要继续部署。**
 
+打包前先核对清单本身：
+
+```bash
+python scripts/check_release_inputs.py <候选目录>/production-manifest.json
+```
+
+它比对 git 跟踪的生产文件（`reno/`、`app/`、`deploy/`、`worker/`、`pyproject.toml`、
+`requirements.txt`）与清单，多一个（`stale`）或少一个（`missing`）都返回 1。
+
 ## 4. 运维
 
 ```bash
