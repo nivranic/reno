@@ -42,6 +42,15 @@ test("field records preserve fail → remediation → pass → void and bind eac
 });
 
 test("field camera stays visible on touch-capable devices with a fine pointer", async ({ page, request }) => {
+  // The first half pins a non-touch, fine-pointer desktop baseline; a real phone
+  // reports coarse + touch, so only run there when that baseline exists.
+  await page.goto("/");
+  const pointer = await page.evaluate(() => ({
+    touchPoints: navigator.maxTouchPoints,
+    fine: matchMedia("(pointer: fine)").matches,
+  }));
+  test.skip(pointer.touchPoints > 0 || !pointer.fine,
+    "needs a non-touch, fine-pointer desktop context (use mobile-audit.spec.ts on phones)");
   const { checklist, project, epoch } = await prepare(request, `细指针现场照片-${Date.now()}`);
   const response = await request.post(`/api/projects/${project.project_id}/sources`, { data: {
     operation_id: crypto.randomUUID(), primary_epoch: epoch, changes: {
