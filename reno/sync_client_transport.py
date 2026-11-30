@@ -23,6 +23,28 @@ import httpx
 DNS_TIMEOUT_SECONDS = 5.0
 CANCEL_POLL_SECONDS = 0.1
 _DNS_SLOTS = threading.BoundedSemaphore(2)
+_SSL_CONTEXT_LOCK = threading.Lock()
+_SSL_CONTEXT = None
+
+
+def _client_ssl_context():
+    """Return the process-wide client context for the fixed certifi bundle.
+
+    Building it costs roughly 0.16-0.47 s on Windows (the PEM bundle is parsed
+    and the system store consulted), and every request used to pay that cost
+    because each DeadlineTransport owns its pool. Verification options and the
+    CA bundle are unchanged; the shared context is only used to wrap outgoing
+    client connections, which SSLContext supports from multiple threads.
+    """
+    global _SSL_CONTEXT
+    context = _SSL_CONTEXT
+    if context is None:
+        with _SSL_CONTEXT_LOCK:
+            context = _SSL_CONTEXT
+            if context is None:
+                context = ssl.create_default_context(cafile=certifi.where())
+                _SSL_CONTEXT = context
+    return context
 
 
 class SyncTransportError(Exception):
@@ -280,7 +302,7 @@ class DeadlineTransport(httpx.BaseTransport):
     """A request-owned pool; no proxy, implicit redirects or environment CAs."""
     def __init__(self, deadline):
         self.deadline = deadline
-        self.pool = httpcore.ConnectionPool(ssl_context=ssl.create_default_context(cafile=certifi.where()),
+        self.pool = httpcore.ConnectionPool(ssl_context=_client_ssl_context(),
             network_backend=_DeadlineBackend(deadline), max_connections=1, max_keepalive_connections=0,
             http2=False, retries=0)
 

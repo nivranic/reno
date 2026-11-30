@@ -273,6 +273,23 @@ def test_configured_private_dns_is_allowed_and_preserves_original_tls_hostname(m
         assert peer.accepted.is_set()
 
 
+def test_client_tls_context_is_built_once_and_reused(monkeypatch):
+    """Every request used to rebuild the certifi context (0.16-0.47 s each)."""
+    built = []
+    real = ssl.create_default_context
+    def counting(*args, **kwargs):
+        built.append(kwargs.get("cafile"))
+        return real(*args, **kwargs)
+    monkeypatch.setattr(transport, "_SSL_CONTEXT", None)
+    monkeypatch.setattr(transport.ssl, "create_default_context", counting)
+    first = transport._client_ssl_context()
+    second = transport._client_ssl_context()
+    assert first is second
+    assert built == [transport.certifi.where()]
+    # The shared context keeps the same verification contract as before.
+    assert first.verify_mode == ssl.CERT_REQUIRED and first.check_hostname is True
+
+
 def test_media_uses_shared_longer_deadline_and_still_has_a_total_cap(tmp_path, monkeypatch):
     config.set_local({"sync_allow_insecure_test_transport": True})
     monkeypatch.setattr(sync_client, "MAX_MEDIA_TOTAL_SECONDS", 0.45)
