@@ -280,12 +280,13 @@ def test_retrieve_routes_hits_through_the_subject_overlap_rank(env, monkeypatch)
     seen = {}
     original = ask._rerank_by_subject
 
-    def spy(connection, hits, phrase_count, question, promoted):
-        seen["call"] = (list(hits), phrase_count, question, set(promoted))
-        return original(connection, hits, phrase_count, question, promoted)
+    def spy(connection, hits, phrase_count, question, promoted, atoms=None):
+        seen["call"] = (list(hits), phrase_count, question, set(promoted), atoms)
+        return original(connection, hits, phrase_count, question, promoted, atoms)
 
     monkeypatch.setattr(ask, "_rerank_by_subject", spy)
     assert ask.retrieve(con, "防水材料", k=5)
-    hits, phrase_count, question, promoted = seen["call"]
+    hits, phrase_count, question, promoted, atoms = seen["call"]
     assert question == "防水材料" and hits
     assert type(phrase_count) is int and type(promoted) is set
+    assert isinstance(atoms, dict) and hits[0] in atoms

@@ -43,7 +43,7 @@ def _cjk_bigrams(text: str) -> set[str]:
 
 
 def _rerank_by_subject(con, hits: list[str], phrase_count: int, question: str,
-                       promoted: set[str]) -> list[str]:
+                       promoted: set[str], atoms: dict | None = None) -> list[str]:
     """Stable rank-only pass after the literal phrase region.
 
     An atom whose own subject repeats more of the question's CJK bigrams comes
@@ -57,9 +57,14 @@ def _rerank_by_subject(con, hits: list[str], phrase_count: int, question: str,
     query = _cjk_bigrams(question)
     if not query:
         return hits
-    subjects = {row[0]: row[1] for row in con.execute(
-        "SELECT id,subject FROM knowledge_atom WHERE id IN (SELECT value FROM json_each(?))",
-        (canonical_json(tail),)) if isinstance(row[1], str)}
+    known = atoms or {}
+    unknown = [aid for aid in tail
+               if not (isinstance(known.get(aid), dict) and isinstance(known[aid].get("subject"), str))]
+    subjects = {aid: known[aid]["subject"] for aid in tail if aid not in unknown}
+    if unknown:
+        subjects.update({row[0]: row[1] for row in con.execute(
+            "SELECT id,subject FROM knowledge_atom WHERE id IN (SELECT value FROM json_each(?))",
+            (canonical_json(unknown),)) if isinstance(row[1], str)})
 
     def rank(item: tuple[int, str]) -> tuple[int, int, int]:
         index, aid = item
@@ -204,7 +209,7 @@ def retrieve(con, question: str, k: int = 24, atoms_by_id: dict | None = None,
             elif supplement is not None and supplement != hits[0]:
                 hits = [hits[0], supplement, *(aid for aid in hits[1:] if aid != supplement)]
                 promoted.add(supplement)
-        hits = _rerank_by_subject(con, hits, phrase_count, question, promoted)
+        hits = _rerank_by_subject(con, hits, phrase_count, question, promoted, atoms)
     selected = [atoms[aid] for aid in hits if aid in atoms][:k]
     if owns_atom_map:
         for atom in selected:
