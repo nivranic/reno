@@ -244,6 +244,36 @@ def retrieval_question(question: str, history: list[dict], context: dict) -> tup
     return query, scope
 
 
+_WEAK_MIN_QUERY_BIGRAMS = 5
+_WEAK_TEXT_FIELDS = ("claim", "reason", "category", "space")
+
+
+def _cjk_bigrams(text):
+    chars = _CJK.findall(text or "")
+    return {chars[index] + chars[index + 1] for index in range(len(chars) - 1)}
+
+
+def _material_relevance(atoms, question):
+    """Flag material whose best hit shares only one bigram with the question.
+
+    Longer questions carry enough context that a second shared bigram is
+    expected. This never drops atoms: it only marks a weak material set so the
+    retrieval-only answer and the model prompt can say the material may not
+    answer the question.
+    """
+    if not atoms or len(_cjk_bigrams(question)) < _WEAK_MIN_QUERY_BIGRAMS:
+        return "normal"
+    from .dict import expand_synonyms
+    terms = _cjk_bigrams(question)
+    for variant in expand_synonyms(question)[:4]:
+        terms |= _cjk_bigrams(variant)
+    for atom in atoms:
+        text = " ".join(str(atom.get(key) or "") for key in _WEAK_TEXT_FIELDS)
+        if len(terms & _cjk_bigrams(text)) >= 2:
+            return "normal"
+    return "weak"
+
+
 def ask(question: str, history: list[dict] | None = None, k: int = 24,
         context_snapshot: dict | None = None, project_id: str | None = None,
         context_revision: int | None = None) -> dict:
@@ -278,6 +308,7 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
                                          include_fingerprints=False)
         atoms_by_id = {a["id"]: a for a in all_atoms}
         retrieved = retrieve(con, query, k=k, atoms_by_id=atoms_by_id, require_evidence=True)
+        relevance = _material_relevance(retrieved, query)
         extra, conflict_summaries = _augment_conflicts(con, retrieved, atoms_by_id)
         seen_ids = {a["id"] for a in retrieved}
         atoms = retrieved + [a for a in extra if a["id"] not in seen_ids]
@@ -290,7 +321,7 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
                 "context_used": context, "context_unknown": unknown_context,
                 "context_signature": context_signature, "retrieval_scope": scope,
                 "project_id": project_id, "context_revision": context_revision,
-                "omitted_atom_ids": []}
+                "material_relevance": relevance, "omitted_atom_ids": []}
 
     if cacheable:
         cache_key = hashlib.sha256(canonical_json({
@@ -408,7 +439,9 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
                           "也不能据此宣称当前观点一致。\n")
 
     def retrieval_only(wait=None, *, reason="问答模型暂不可用"):
-        result = {**metadata, "answer": f"{reason}，以下为检索到的相关知识条目"
+        notice = ("检索到的条目与问题只有个别字面重合，可能没有直接答案；"
+                  "以下为原始条目，仅供参考。\n\n" if relevance == "weak" else "")
+        result = {**metadata, "answer": notice + f"{reason}，以下为检索到的相关知识条目"
                            "（未经模型归纳，仅供参考）：\n\n" + "\n".join(lines) + conflict_note,
                   "refs": refs, "conflicts": conflict_summaries, "degraded": True}
         if wait is not None:
@@ -430,12 +463,15 @@ def ask(question: str, history: list[dict] | None = None, k: int = 24,
               "来源有例外时必须说明，不能忽略例外给出普遍适用的建议;"
               "材料不足以完整回答时,如实说明已答部分与缺失部分。输出简体中文 Markdown,"
               "不要开场白和结束语。")
+    weak_note = ("\n## 检索重合提示\n本轮条目与问题只有个别字面重合，材料可能并不回答该问题；"
+                 "若不足以回答，请明确说明没有直接材料，不要用无关条目拼接结论。\n"
+                 if relevance == "weak" else "")
     user = f"""## 视频索引
 {chr(10).join(vid_lines)}
 
 ## 检索到的知识原子(编号即引用编号)
 {chr(10).join(lines)}
-{conflict_note}
+{conflict_note}{weak_note}
 ## 用户明确提供的本次适用条件
 {canonical_json(context) if context else '(未补充，不能擅自假设)'}
 未采用的非规范条件键：{canonical_json(unknown_context)}

@@ -89,6 +89,31 @@ def test_unanswerable_question_keeps_the_model_out(library, monkeypatch, case):
     assert response.get("degraded") is not True
 
 
+def test_weak_material_is_flagged_but_not_dropped(library, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (prompts.extend(messages) or "受控回答 [1]", "qa"))
+    response = ask.ask("瓷砖贷款怎么算？", k=8)
+    assert response["material_relevance"] == "weak"
+    assert response["refs"], "weak material is flagged, not dropped"
+    assert "检索重合提示" in prompts[-1]["content"]
+
+
+def test_normal_material_is_not_flagged(library, monkeypatch):
+    monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: ("受控回答 [1]", "qa"))
+    response = ask.ask("卫生间防水高度应该是多少？", k=8)
+    assert response["material_relevance"] == "normal"
+
+
+def test_weak_material_degraded_answer_carries_a_notice(library, monkeypatch):
+    def unavailable(messages, **kwargs):
+        raise RuntimeError("no model configured")
+    monkeypatch.setattr(ask.llm, "chat", unavailable)
+    response = ask.ask("瓷砖贷款怎么算？", k=8)
+    assert response["degraded"] is True
+    assert response["answer"].startswith("检索到的条目与问题只有个别字面重合")
+    assert response["refs"]
+
+
 def test_follow_up_uses_previous_user_object_not_assistant_assertions(library, monkeypatch):
     prompts = []
     monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (prompts.extend(messages) or "受控回答 [1]", "qa"))
