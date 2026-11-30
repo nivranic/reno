@@ -68,3 +68,18 @@ def test_posix_wide_marker_mode_is_named_with_the_exact_command(tmp_path, capsys
     os.chmod(marker, 0o600)
     assert cli.main(["storage-status", *arguments(root), "--detail"]) == 0
     assert json.loads(capsys.readouterr().out)["fix"] == []
+
+@pytest.mark.skipif(os.name == "nt", reason="mode bits are what a cross-platform copy breaks")
+def test_app_startup_names_the_repair_command_when_the_guard_rejects(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "lib"
+    make_library(root)
+    os.chmod(root / "data" / lifecycle.LOCK_NAME, 0o666)
+    from reno import config
+    monkeypatch.setattr(config, "DATA", root / "data")
+    monkeypatch.setattr(config, "MEDIA", root / "media")
+    from starlette.testclient import TestClient
+    from app.main import create_app
+    with pytest.raises(lifecycle.StorageLifecycleError):
+        with TestClient(create_app()):
+            pass
+    assert "reno storage-status --detail" in capsys.readouterr().err
