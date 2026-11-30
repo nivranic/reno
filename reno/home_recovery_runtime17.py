@@ -1026,6 +1026,11 @@ def _own_completed_capture_locked(*, profile, store, operation_id, expected_resu
     guard = lifecycle.require_guard(profile)
     started = time.monotonic()
     def check():
+        # Two physical lock verifications are intentional around the State
+        # directory read: the State directory verification can run callbacks,
+        # and the second require_guard() must observe a lock marker changed
+        # inside that window (see
+        # test_completed_capture_checks_physical_lock_after_state_directory).
         owner.verify()
         if lifecycle.require_guard(profile) is not guard:
             _fail("OWNER_REQUIRED")

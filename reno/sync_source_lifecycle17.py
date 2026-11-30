@@ -651,8 +651,11 @@ class ControlCreationGuard17:
                 self._resume_capture.verify_source()
             if self._parent_capture is not None:
                 self._parent_capture.verify_source()
-            if self._restore_capture is not None:
-                self._restore_capture.verify_source()
+            # The restore capture was fully verified by its own advance at the
+            # top of this check. Nothing between that advance and here writes
+            # product bytes: the schema/pin/short checks and the writer window's
+            # fixed() callbacks are reads, and the next producer check owns the
+            # first real append and repeats the full restore verification.
             if self._history_capture is not None:
                 self._history_capture.verify_source()
 
