@@ -40,6 +40,23 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def settled(value, label):
+    """Require a work step to end idle, reporting durable state instead of a TypeError.
+
+    A loaded host can leave the first cycle blocked/indeterminate, which used to
+    surface as "'NoneType' object is not subscriptable" and hid the actual job,
+    wait mode and pending publication.
+    """
+    result = value.get("result")
+    if not (isinstance(result, dict) and result.get("state") == "idle"
+            and value.get("pending_publication") is None):
+        detail = {key: value.get(key) for key in (
+            "job_id", "job_status", "result", "wait_mode", "blocked_reason", "pending_publication")}
+        raise RuntimeError(f"Isolated {label} step did not settle: "
+                           + json.dumps(detail, ensure_ascii=False, sort_keys=True))
+    return value
+
+
 def rows(path, sql, values=()):
     with sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True) as con:
         con.row_factory = sqlite3.Row
@@ -286,13 +303,13 @@ def run(root, *, keep_server=False, recovery=False):
                 assert offline["blocked_reason"] == "indeterminate" and offline["pending_publication"]
                 start_cloud()
                 recovered = work("restart-recovered", resume_wait=True)
-                assert recovered["result"]["state"] == "idle" and recovered["pending_publication"] is None
+                settled(recovered, "restart-recovered")
                 assert first["publications"][0]["snapshot_claims_sha256"] == recovered["publications"][0]["snapshot_claims_sha256"]
                 assert first["publications"][0]["publication_id"] == recovered["publications"][0]["publication_id"]
                 assert first["job_id"] == offline["job_id"] and not recovered["steps"] and not offline["steps"]
                 evidence["checks"]["process_crash_network_outage_durable_recovery"] = True
             else:
-                assert first["result"]["state"] == "idle" and first["pending_publication"] is None
+                settled(first, "normal")
                 evidence["checks"]["normal_ingest_publish_search_range"] = True
             verify_visible(item)
             assert rows(root / "cloud/data/reno.db", "SELECT status FROM sync_queue WHERE item_id=?", (queued[0]["item_id"],)) == [{"status": "done"}]
