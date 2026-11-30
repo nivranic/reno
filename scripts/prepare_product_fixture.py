@@ -19,7 +19,7 @@ QUESTIONS = REPO / "tests" / "fixtures" / "product_questions.json"
 
 
 def prepare(root: Path, port: int = 18765, *, include_reconciliation: bool = False,
-            include_derivation: bool = False) -> Path:
+            include_derivation: bool = False, include_budget_task: bool = False) -> Path:
     root = root.expanduser().resolve()
     if root.exists():
         raise ValueError("QA root must be new; refusing to overwrite an existing directory")
@@ -66,6 +66,7 @@ def prepare(root: Path, port: int = 18765, *, include_reconciliation: bool = Fal
         con = db.connect()
         reconciliation_fixture = None
         derivation_fixture = None
+        budget_task_fixture = None
         try:
             for index in range(1, 7):
                 vid = f"BVQA{index:08d}"
@@ -131,6 +132,9 @@ def prepare(root: Path, port: int = 18765, *, include_reconciliation: bool = Fal
             if include_derivation:
                 from scripts.derivation_fixture import add_derivation_fixture
                 derivation_fixture = add_derivation_fixture(con)
+            if include_budget_task:
+                from scripts.budget_task_fixture import add_budget_task_fixture
+                budget_task_fixture = add_budget_task_fixture(con)
             atom_count = con.execute("SELECT COUNT(*) FROM knowledge_atom").fetchone()[0]
             con.commit()
         finally:
@@ -152,6 +156,10 @@ def prepare(root: Path, port: int = 18765, *, include_reconciliation: bool = Fal
         manifest["derivation_fixture"] = derivation_fixture
         from reno import report
         report.run_all()
+    if budget_task_fixture is not None:
+        (root / "budget-task-fixture.json").write_text(
+            json.dumps(budget_task_fixture, ensure_ascii=False) + "\n", encoding="utf-8")
+        manifest["budget_task_fixture"] = budget_task_fixture
     manifest_file = root / "qa-manifest.json"
     manifest_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest_file
@@ -163,8 +171,10 @@ def main():
     parser.add_argument("--port", type=int, default=18765)
     parser.add_argument("--reconciliation", action="store_true", help="Add namespaced synthetic review reconciliation records")
     parser.add_argument("--derivation", action="store_true", help="Add synthetic P04 relation states and static reports")
+    parser.add_argument("--budget-task", action="store_true", help="Add a blocked report job and an indeterminate budget attempt")
     args = parser.parse_args()
-    manifest = prepare(args.root, args.port, include_reconciliation=args.reconciliation, include_derivation=args.derivation)
+    manifest = prepare(args.root, args.port, include_reconciliation=args.reconciliation,
+                       include_derivation=args.derivation, include_budget_task=args.budget_task)
     print(json.dumps({"manifest": str(manifest), "port": args.port}, ensure_ascii=False))
 
 

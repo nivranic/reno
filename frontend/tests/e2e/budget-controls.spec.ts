@@ -64,11 +64,11 @@ test("真实设置更新使旧表单保留草稿并拒绝覆盖", async ({ page,
 });
 
 test("普通等待任务的暂停恢复使用真实 API 且保留未知账本", async ({ page, request }) => {
-  // Needs a seeded deferred job plus a budget_attempt in state='indeterminate';
-  // nothing in the repository writes this optional fixture yet, so skip it the
-  // same way the reconciliation/derivation/sync specs gate their fixtures.
+  // Seed with: prepare_product_fixture.py --root <new-dir> --budget-task
+  // (scripts/budget_task_fixture.py writes the blocked job and the ledger-owned
+  // indeterminate attempt). Kept optional like the reconciliation/derivation specs.
   const file = join(readQaManifest().root, "budget-task-fixture.json");
-  test.skip(!existsSync(file), "Requires a seeded budget-task-fixture.json (deferred job + indeterminate attempt)");
+  test.skip(!existsSync(file), "Requires `prepare_product_fixture.py --budget-task` (blocked job + indeterminate attempt)");
   const fixture = JSON.parse(readFileSync(file, "utf8"));
   const before = await (await request.get("/api/budget")).json();
   expect(before.usage.all_history.unknown_attempts).toBeGreaterThan(0);
