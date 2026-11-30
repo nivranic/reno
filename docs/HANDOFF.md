@@ -12,11 +12,18 @@
 - 三平台公开案例已用于五张待决卡和闭水整改复检模拟。B 站、小红书各有一条公开样本通过真实下载、ASR、OCR、检索和四份报告，原子化使用环回替身，VLM 关闭。抖音匿名 Chrome 返回详情 HTTP 200，本机 yt-dlp 使用同会话匿名 Cookie 仍返回 403。PyPI 2026.11.23 完成源码对照，自动审批拒绝让新下载的软件包读取匿名 Cookie 的运行试验。真实工地、模型及抖音下载仍待验。 [B 站样本](https://www.bilibili.com/video/BV15s4y167CW/) · [小红书笔记标识](https://www.xiaohongshu.com/explore/6aa7a3f600000000110335f8) · [抖音闭水样本](https://www.douyin.com/video/7708980611465137444)
 - `data/release-candidates/2026-11-30-import-guidance/` 是 Git 忽略的本地离线候选。该候选已含后端失败提示，前端早于本轮导入框修订。以交付提交重新构建并绑定源码和前端摘要后，再做候选启动及后续部署验收。
 
+### 2026-11-30 接手首批证据（本轮）
+
+- 基线 `13c996b` 的两组短回归在普通 Windows 通过：后端 `tests/test_import_tasks.py tests/test_asr_audio.py tests/test_storage_startup.py` 为 49 项通过、退出 0，46.88 秒，短路径夹具已清理；前端定向 Vitest 12 项通过、TypeScript 退出 0。
+- 原 `admitted_resume_double` 在短路径隔离库复现：setup 阶段、手动恢复控制发布的第二次生产者核验，在恢复来源的独立只读 SQL 前账本观察入口报 `SYNC_SOURCE_AUTHORITY_DEADLINE_LIMIT`（`tests/test_sync_source_restore_cycle17.py:291` → `reno/sync_source_lifecycle17.py:986` → `reno/sync_source_authority.py:1751`）。另一次探针超时落在 `committed` 事件后的 HEAD 写入；用同 ID、同摘要续作后返回同一记录与摘要，落盘读到该记录恰一条 `reserved` 和一条 `committed`，记录文件 SHA 与记录摘要一致，双 HEAD 一致，State 未变，SQLite 完整性通过、外键违规为零。证据与探针：[复现与续作](../data/t16-admitted-resume-double-20261130/CURRENT-STATUS-01.md)。
+- 试过删除控制创建路径两处无写间隔的重复完整校验：探针单次 publish 从约 11.6/2 次降到 4.39/1 次，但原测试仍在一轮 232～265 秒内失败，且带 publish 计时的复核把失败移到 **requests** 发布（dispose 请求，10.472 秒）。说明 10 秒期限覆盖整个共享 `publish`，不是控制创建独有；候选未安装，源码已还原到 `13c996b`，补丁与计时留在上述目录。运行期间主机上另有其他仓库的回归与视频进程占用 CPU，影响未单独计量。
+- 下一条可执行命令与判定条件见上述检查点的第 6 节：先在主机空闲条件用原单项复跑，确认负载敏感性；空闲仍失败时改做共享 `publish` 分段计时和 storage guard 校验成本候选，保持原正文、10 秒期限和物理锁核验。
+
 ### 接手后立即执行
 
 1. 在项目根目录读取 `AGENTS.md`、本节及长期方案。确认 `git status --short --branch`、`git log -4 --oneline` 和本地跟踪引用，保留已有改动。需要确认远端时按项目网络规则直连。本机缓存缺席时以 Git 提交重建测试或发布输入。 [长期方案](plans/2026-09-30-product-evolution.md)
 2. 以交付提交跑下面两组短回归。启动产品验收时使用独立 Home 库、临时媒体和报告目录，结束时核对 SQLite 完整性、外键、租约、监听及夹具。导入验收沿用单条和批量分享参数、重放、失败与重试断言。
-3. 优先复现 Windows 来源恢复的原 10 秒期限问题。保留现有两次物理锁核验和原测试正文。使用普通 Windows 的隔离夹具，分别记录首次失败和同 ID、同摘要续作，核对 `reserved`、`committed`、记录文件、State 和库完整性。路径预整理的收益不稳定，父目录句柄方案更慢且父目录替换后可能读到旧命名空间，两者均未接入。Ubuntu 有不同封存组合的单项通过和全量超时，当前交付提交缺跨平台整套验收。 [调度回归](../tests/test_sync_source_control_scheduler2.py)
+3. 优先复现 Windows 来源恢复的原 10 秒期限问题。保留现有两次物理锁核验和原测试正文。使用普通 Windows 的隔离夹具，分别记录首次失败和同 ID、同摘要续作，核对 `reserved`、`committed`、记录文件、State 和库完整性。路径预整理的收益不稳定，父目录句柄方案更慢且父目录替换后可能读到旧命名空间，两者均未接入。本轮已把失败定位到共享 `publish`（控制创建与 requests 发布都能触发），不能只删控制创建路径的重复校验；先按[首批证据](#2026-11-30-接手首批证据本轮)在空闲主机复跑，再决定共享路径的成本修订。Ubuntu 有不同封存组合的单项通过和全量超时，当前交付提交缺跨平台整套验收。 [调度回归](../tests/test_sync_source_control_scheduler2.py)
 
 ```powershell
 $renoTestRoot = Join-Path ([IO.Path]::GetTempPath()) ("reno-pytest-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
