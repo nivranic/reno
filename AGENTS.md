@@ -16,6 +16,11 @@
 # 库搬家后的存储根体检（每个根的锁文件 mode/owner，附带可直接执行的 chmod）
 .venv/Scripts/python -m reno storage-status --detail
 
+# 本库备份与恢复（SQLite 备份 API 取一致快照；恢复先校验、默认不覆盖已有库）
+.venv/Scripts/python -m reno backup --out D:/reno-backup
+.venv/Scripts/python -m reno backup-verify --out D:/reno-backup
+.venv/Scripts/python -m reno restore --from D:/reno-backup --out ./data
+
 # 前端（已构建的 SPA 在 frontend/dist，生产由后端托管；开发模式另起端口）
 cd frontend && npm run dev
 ```
