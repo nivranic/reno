@@ -139,6 +139,14 @@ python -m reno backup-verify --out /srv/reno-backup-20261130     # 退出码 0 �
 
 `backup-verify` 重新校验 sha256、`integrity_check`、外键、关键表行数、`library_id` 与全文索引是否存在；目标目录里只有 `reno.db` 与 `backup-manifest.json`。它不替代上述个人域附件备份流程。
 
+恢复到新机器（或换数据目录）：
+
+```bash
+python -m reno restore --from /srv/reno-backup-20261130 --out /opt/reno/data
+```
+
+先校验再复制，复制后重新校验行数与 `library_id`；目标已有 `reno.db` 时默认拒绝，加 `--force` 会把旧库改名为 `reno.db.before-restore-<UTC时间>` 再写入；带 `--media PATH` 时连同备份里的媒体一起铺开。恢复只写数据库文件，四个锁标记由 `reno serve` 启动时创建。
+
 ### 4.1 个人域与数据库升级（2026-09-30）
 
 普通 `db.connect()` 只校验数据库兼容性，不迁移表。全新服务启动可以初始化空库；已有旧库需在维护窗口执行显式迁移。迁移在打开SQL连接前要求生命周期锁设施已存在，普通 `migrate-db` 不隐式创建设施。Linux默认路径示例：

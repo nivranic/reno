@@ -98,3 +98,64 @@ def test_cli_backup_and_verify(tmp_path, monkeypatch, capsys):
 
 
 
+
+def test_restore_into_an_empty_directory(tmp_path, monkeypatch):
+    make_library(tmp_path, monkeypatch)
+    out = tmp_path / "backup"
+    manifest = backup.create(out)
+    target = tmp_path / "restored"
+    result = backup.restore(out, target)
+    assert result["counts"] == manifest["counts"]
+    assert result["meta"]["library_id"] == manifest["meta"]["library_id"]
+    assert result["replaced"] is None
+    assert sorted(path.name for path in target.iterdir()) == [backup.DATABASE]
+
+
+def test_restore_refuses_to_overwrite_without_force(tmp_path, monkeypatch):
+    make_library(tmp_path, monkeypatch)
+    out = tmp_path / "backup"
+    backup.create(out)
+    target = tmp_path / "restored"
+    target.mkdir()
+    (target / backup.DATABASE).write_bytes(b"old-database")
+    with pytest.raises(FileExistsError):
+        backup.restore(out, target)
+    assert (target / backup.DATABASE).read_bytes() == b"old-database"
+    result = backup.restore(out, target, force=True)
+    assert result["replaced"] and "before-restore" in result["replaced"]
+    assert backup.read_meta(target / backup.DATABASE)["integrity"] == "ok"
+
+
+def test_restore_rejects_a_tampered_backup(tmp_path, monkeypatch):
+    make_library(tmp_path, monkeypatch)
+    out = tmp_path / "backup"
+    backup.create(out)
+    target_file = out / backup.DATABASE
+    raw = bytearray(target_file.read_bytes())
+    raw[0] ^= 0xFF
+    target_file.write_bytes(bytes(raw))
+    with pytest.raises(RuntimeError, match="校验"):
+        backup.restore(out, tmp_path / "restored")
+
+
+def test_restore_copies_media_when_the_backup_has_it(tmp_path, monkeypatch):
+    root = make_library(tmp_path, monkeypatch)
+    (root / "media" / "audio").mkdir(parents=True)
+    (root / "media" / "audio" / "a.m4a").write_bytes(b"audio-bytes")
+    out = tmp_path / "backup"
+    backup.create(out, include_media=True)
+    target = tmp_path / "restored"
+    result = backup.restore(out, target, media=tmp_path / "restored-media")
+    assert result["media"]["files"] == 1 and result["media"]["bytes"] == 11
+    assert (tmp_path / "restored-media" / "audio" / "a.m4a").read_bytes() == b"audio-bytes"
+
+
+def test_cli_restore(tmp_path, monkeypatch, capsys):
+    make_library(tmp_path, monkeypatch)
+    out = tmp_path / "backup"
+    assert cli.main(["backup", "--out", str(out)]) == 0
+    capsys.readouterr()
+    target = tmp_path / "restored"
+    assert cli.main(["restore", "--from", str(out), "--out", str(target)]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["knowledge_atom"] == 1
+    assert cli.main(["restore", "--from", str(out), "--out", str(target)]) == 1
