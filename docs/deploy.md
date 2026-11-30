@@ -98,6 +98,12 @@ scp reno-data.tgz reno-dist.tgz user@server:/tmp/
 - 此包仅用于独立实例的首次迁移，不是同步播种包，也不是包含个人资料后的完整备份。数据库包含个人项目、来源或现场记录后，不应把整库当成普通知识闭包复制到另一节点；个人域的单主规则见 `docs/sync-plan.md`。
 - 迁移前先在开发机跑一次路径规范化（存量库有反斜杠路径，云端直接用会断）：
   `.venv/Scripts/python -m scripts.normalize_files_json`（幂等，先快照 db 更稳）。
+- 从 Windows 复制到 Linux 后，还要核对四个存储根的锁文件权限：`.reno-storage-lifecycle-v1.lock`
+  必须是 `0600` 且属主为当前用户（目录建议 `0700`）。NTFS 上复制出来的标记常带 0777，
+  权限过宽时生命周期校验报 `STORAGE_UNSAFE_PATH`，个人、预算等读取端点会 503，
+  而健康检查、搜索仍然正常，很难从界面看出原因。用
+  `.venv/bin/python -m reno storage-status --detail` 可列出每个根的 mode/owner，
+  并直接给出需要执行的 `chmod 600` 命令；返回非 0 表示仍有根不达标。
 
 ## 4. 运维
 

@@ -160,6 +160,9 @@ def main(argv=None):
         p.add_argument("--media", type=Path)
         p.add_argument("--reports", type=Path)
         p.add_argument("--checkpoints", type=Path)
+        if name == "storage-status":
+            p.add_argument("--detail", action="store_true",
+                           help="per-root marker mode/owner plus the exact repair commands")
         if name == "storage-members":
             p.add_argument("--members-file", type=Path, help="JSON containing profiles and per-root completeness declarations")
             p.add_argument("--apply", action="store_true")
@@ -570,6 +573,13 @@ def main(argv=None):
         try:
             value = storage_admin.profile(database=args.db, media=args.media,
                                           reports=args.reports, checkpoints=args.checkpoints)
+            if args.cmd == "storage-status" and getattr(args, "detail", False):
+                # A library copied between machines can keep its lock markers
+                # with the wrong permissions; name every root and the fix.
+                from . import storage_check
+                result = storage_check.inspect(value)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0 if result["verdict"] == "ok" else 1
             result = (storage_admin.initialize(value) if args.cmd == "storage-init"
                       else storage_admin.status(value))
         except storage_lifecycle.StorageLifecycleError as exc:
@@ -625,6 +635,7 @@ def main(argv=None):
                           "backup_path": str(result.backup_path) if result.backup_path else None,
                           "manifest_path": str(result.manifest_path) if result.manifest_path else None}))
         return 0
+
 
     if args.cmd in ("sync-identity", "sync-pair"):
         from . import sync_access, sync_queue
@@ -905,3 +916,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+

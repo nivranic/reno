@@ -13,6 +13,9 @@
 # 常用 CLI：import / run / judge / report / status
 .venv/Scripts/python -m reno status
 
+# 库搬家后的存储根体检（每个根的锁文件 mode/owner，附带可直接执行的 chmod）
+.venv/Scripts/python -m reno storage-status --detail
+
 # 前端（已构建的 SPA 在 frontend/dist，生产由后端托管；开发模式另起端口）
 cd frontend && npm run dev
 ```
