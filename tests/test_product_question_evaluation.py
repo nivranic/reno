@@ -56,6 +56,39 @@ def test_expected_evidence_and_complete_qualification_material(library, monkeypa
     assert "budget_wait" not in response
 
 
+@pytest.mark.parametrize("case", FIXTURE["paraphrases"], ids=lambda c: c["id"])
+def test_paraphrase_keeps_the_same_material(library, monkeypatch, case):
+    prompts = []
+    monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (prompts.extend(messages) or "受控回答 [1]", "qa"))
+    response = ask.ask(case["question"], k=8)
+    ids = {r["atom_id"] for r in response["refs"]}
+    assert set(case["expected_atom_ids"]) <= ids, {"question": case["id"], "missing": set(case["expected_atom_ids"]) - ids}
+    assert prompts, "a matched paraphrase must reach the controlled model"
+    assert response["degraded"] is False
+
+
+@pytest.mark.parametrize("case", FIXTURE["short_queries"], ids=lambda c: c["id"])
+def test_short_colloquial_query_still_finds_the_topic(library, monkeypatch, case):
+    prompts = []
+    monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (prompts.extend(messages) or "受控回答 [1]", "qa"))
+    response = ask.ask(case["question"], k=8)
+    ids = {r["atom_id"] for r in response["refs"]}
+    assert set(case["expected_atom_ids"]) <= ids, {"question": case["id"], "missing": set(case["expected_atom_ids"]) - ids}
+    assert prompts
+    assert response["degraded"] is False
+
+
+@pytest.mark.parametrize("case", FIXTURE["unanswerable"], ids=lambda c: c["id"])
+def test_unanswerable_question_keeps_the_model_out(library, monkeypatch, case):
+    calls = []
+    monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (calls.append(messages) or "不应生成", "qa"))
+    response = ask.ask(case["question"], k=8)
+    assert response["refs"] == []
+    assert "没有检索到" in response["answer"]
+    assert calls == [], "an empty material set must not be sent to the model"
+    assert response.get("degraded") is not True
+
+
 def test_follow_up_uses_previous_user_object_not_assistant_assertions(library, monkeypatch):
     prompts = []
     monkeypatch.setattr(ask.llm, "chat", lambda messages, **_: (prompts.extend(messages) or "受控回答 [1]", "qa"))

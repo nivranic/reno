@@ -44,5 +44,25 @@
     {"id":"Q18","question":"没气味就能入住吗？","expected_atom_ids":["qa_smell"],"required_conditions":["检测方法","检测条件"],"forbidden_claims":["无气味即空气质量合格"]},
     {"id":"Q19","question":"卧室照明要几盏灯？","expected_atom_ids":["qa_light"],"required_conditions":["空间尺寸","使用场景"],"forbidden_claims":["缺尺寸直接给唯一数量"]},
     {"id":"Q20","question":"木地板和瓷砖怎么比较？","expected_atom_ids":["qa_floor_heat","qa_floor_clean","qa_tile_slip","qa_tile_price"],"required_conditions":["空间","供暖","价格口径"],"forbidden_claims":["当前证据覆盖所有优缺点","材料存在绝对最优解"]}
+  ],
+  "paraphrases": [
+    {"id":"P01","question":"淋浴区墙面的防水要刷到多高？","expected_atom_ids":["qa_waterproof_height_a","qa_waterproof_height_b"]},
+    {"id":"P02","question":"卫生间的地砖太滑，挑砖时看什么？","expected_atom_ids":["qa_tile_slip"]},
+    {"id":"P03","question":"地砖一平方米大概什么价格？","expected_atom_ids":["qa_tile_price"]},
+    {"id":"P04","question":"墙上出现裂纹应该怎么修补？","expected_atom_ids":["qa_wall_crack"]},
+    {"id":"P05","question":"窗户关不严漏风，密封怎么验收？","expected_atom_ids":["qa_window_seal"]},
+    {"id":"P06","question":"卧室的灯光应该怎么布置？","expected_atom_ids":["qa_light"]},
+    {"id":"P07","question":"铺木地板还是贴瓷砖，怎么选？","expected_atom_ids":["qa_floor_heat","qa_floor_clean","qa_tile_slip","qa_tile_price"]}
+  ],
+  "short_queries": [
+    {"id":"S01","question":"裂纹怎么修？","expected_atom_ids":["qa_wall_crack"]},
+    {"id":"S02","question":"灯光怎么布置？","expected_atom_ids":["qa_light"]},
+    {"id":"S03","question":"地砖现在什么价格？","expected_atom_ids":["qa_tile_price"]},
+    {"id":"S04","question":"漏风怎么检查？","expected_atom_ids":["qa_window_seal"]}
+  ],
+  "unanswerable": [
+    {"id":"U01","question":"贷款利率是多少？"},
+    {"id":"U02","question":"电梯多久保养一次？"},
+    {"id":"U03","question":"物业费怎么算？"}
   ]
 }
