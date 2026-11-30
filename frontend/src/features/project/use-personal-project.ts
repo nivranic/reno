@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
 import { defaultProjectFor, personalCapabilitiesQuery, personalKeys, type PersonalCapabilities, type PersonalRead } from "@/lib/personal-api";
+
+// A broken storage guard is not "personal features are off": the whole library
+// moved and one command repairs it, so name the command instead of the generic
+// reason. `reno storage-status --detail` only reads and prints the exact chmod.
+const storageReasons: Record<string, string> = {
+  STORAGE_UNSAFE_PATH: "本机存储根校验未通过（锁文件权限或属主不符）。在项目目录运行 reno storage-status --detail 查看并修复，然后重启服务。",
+  STORAGE_NOT_INITIALIZED: "本机存储根尚未初始化。先运行 reno storage-init，再重启服务。",
+};
+function storageReason(error: unknown) {
+  return error instanceof ApiError ? storageReasons[error.code ?? ""] ?? "" : "";
+}
 
 type AccessSession = { scope: string; target: string; generation: number; listeners: Set<() => void>; transfers: Set<AbortController>; owners: number; everConfirmed: boolean; rechecking?: boolean; detach?: () => void };
 const sessions = new WeakMap<QueryClient, AccessSession>();
@@ -120,7 +132,8 @@ export function usePersonalProject() {
   const writable = local && capabilities.data?.personal_write === true && !!project.data?.project;
   const fieldReadable = readable && (capabilities.data?.field_checks_read ?? capabilities.data?.field_checks) === true;
   const fieldWritable = writable && (capabilities.data?.field_checks_write ?? capabilities.data?.field_checks) === true;
+  const failure = capabilities.isError ? storageReason(capabilities.error) : "";
   return { capabilities, project, read, readable, checkingReadAccess, scope: readable ? desiredScope : "unavailable", writable, fieldReadable, fieldWritable,
     uploadable: writable && capabilities.data?.personal_upload === true,
-    reason: capabilities.data?.personal_reason || project.data?.reason || "本实例暂未开放个人记录，可继续使用知识功能。" };
+    reason: failure || capabilities.data?.personal_reason || project.data?.reason || "本实例暂未开放个人记录，可继续使用知识功能。" };
 }

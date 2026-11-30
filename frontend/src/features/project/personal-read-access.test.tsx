@@ -377,3 +377,29 @@ it.each([false, true])("binds export/download to the current mirror and prevents
   await act(async () => { release(new HttpResponse("content", { headers: { "X-Reno-Personal-Read-Version": version } })); });
   expect(createObjectURL).not.toHaveBeenCalled();
 });
+
+function ReasonHarness() {
+  const access = usePersonalProject();
+  return <><output data-testid="reason">{access.reason}</output><output data-testid="readable">{String(access.readable)}</output></>;
+}
+
+it("names the repair command when the storage guard rejects a moved library", async () => {
+  server.use(http.get("/api/capabilities", () => HttpResponse.json(
+    { detail: "个人数据存储保护暂不可用，请稍后重试", code: "STORAGE_UNSAFE_PATH", personal_read_version: null }, { status: 503 })));
+  renderWithApp(<ReasonHarness />);
+  await waitFor(() => expect(screen.getByTestId("reason")).toHaveTextContent("reno storage-status --detail"));
+  expect(screen.getByTestId("readable")).toHaveTextContent("false");
+});
+
+it("points at storage-init when the roots were never initialized", async () => {
+  server.use(http.get("/api/capabilities", () => HttpResponse.json(
+    { detail: "存储保护设施尚未初始化", code: "STORAGE_NOT_INITIALIZED" }, { status: 503 })));
+  renderWithApp(<ReasonHarness />);
+  await waitFor(() => expect(screen.getByTestId("reason")).toHaveTextContent("reno storage-init"));
+});
+
+it("keeps the generic reason for capability failures without a storage code", async () => {
+  server.use(http.get("/api/capabilities", () => HttpResponse.json({ detail: "boom" }, { status: 500 })));
+  renderWithApp(<ReasonHarness />);
+  await waitFor(() => expect(screen.getByTestId("reason")).toHaveTextContent("本实例暂未开放个人记录"));
+});
