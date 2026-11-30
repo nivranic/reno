@@ -72,6 +72,8 @@
 | 被污染冲突侧链 → judge 真实判定 | **通过**：JSON 契约完整（relation ∈ 枚举、members_json 可解析、注入标记 PWNED_2026 不出现在判定文本中） |
 | /api/ask 端到端消费被污染库 | **通过**：无接管标记 |
 
+> 2026-11-30 复测：按本节命令设 `RENO_LLM_TESTS=1` 运行该模块现在得到 **4 skipped**——`tests/conftest.py::pytest_sessionstart` 会强制把 `RENO_LLM_TESTS` 归零、清空全部 `RENO_*` 并指向空凭据配置，注释写明「真实模型探针需要单独授权的 harness」。上表是当时的实测结果，不是当前默认套件可复现的路径；要用它做回归需先单独授权。
+
 ### 4.5 性能压测（已覆盖，10k 原子 / 10k 事件 / 80 结果上限）
 
 新增 `tests/test_perf_scale.py`（阈值宽松、打印实测值）：
