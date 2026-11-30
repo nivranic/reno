@@ -34,6 +34,10 @@ python -m venv .venv
 # 复核界面(产品核心)
 .venv/Scripts/python -m reno serve          # http://127.0.0.1:8765
 
+# 4.5) 备份与验证（数据库用 SQLite 备份 API 取一致快照；加 --include-media 连媒体一起）
+.venv/Scripts/python -m reno backup --out D:/reno-backup-20261130
+.venv/Scripts/python -m reno backup-verify --out D:/reno-backup-20261130
+
 # 5) 前端(React SPA,可选开发模式;生产无需 Node)
 cd frontend && npm install && npm run build   # 构建后 reno serve 同源托管
 cd frontend && npm run dev                    # 开发(5173,/api 代理到 8765)

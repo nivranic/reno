@@ -106,6 +106,14 @@ def main(argv=None):
 
     p = sub.add_parser("init-db", help="explicitly initialize a new database")
     p.add_argument("--db", type=Path, default=None)
+    p = sub.add_parser("backup", help="write a consistent copy of the library database into a directory")
+    p.add_argument("--out", type=Path, required=True, help="empty target directory for the backup")
+    p.add_argument("--db", type=Path, default=None)
+    p.add_argument("--media", type=Path, default=None)
+    p.add_argument("--include-media", action="store_true", help="also copy the media tree")
+    p.add_argument("--force", action="store_true", help="allow writing into a non-empty target")
+    p = sub.add_parser("backup-verify", help="prove a backup directory is intact and matches its manifest")
+    p.add_argument("--out", type=Path, required=True)
     p = sub.add_parser("migrate-db", help="upgrade an existing database; stop workers and write API first")
     p.add_argument("--db", type=Path, default=None)
     p.add_argument("--media", type=Path)
@@ -567,6 +575,21 @@ def main(argv=None):
             return 2
         print(json.dumps(result, ensure_ascii=False))
         return 0
+
+    if args.cmd in ("backup", "backup-verify"):
+        from . import backup
+        try:
+            if args.cmd == "backup":
+                result = backup.create(args.out, database=args.db, media=args.media,
+                                       include_media=args.include_media, force=args.force)
+            else:
+                result = backup.verify(args.out)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            print(json.dumps({"code": "BACKUP_FAILED", "detail": str(exc)}, ensure_ascii=False),
+                  file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if (args.cmd == "backup" or result["ok"]) else 1
 
     if args.cmd in ("storage-init", "storage-status"):
         from . import storage_admin, storage_lifecycle

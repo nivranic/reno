@@ -129,6 +129,16 @@ sudo bash deploy/deploy.sh ... # 升级（同参数重跑，需完整部署目�
 
 数据库/媒体在 `/opt/reno/data` 与 `/opt/reno/media`（按默认参数）。项目内维护备份使用5.10的受保护生产入口；在独立维护流程中使用SQLite backup API或 `sqlite3 reno.db ".backup ..."` 只能得到数据库镜像，不会自动产生项目备份登记与依赖描述。不要把在线WAL数据库的主文件直接 `tar` 当成一致备份。个人域备份还必须包含相应附件，流程见下文。
 
+单机日常备份可以直接用内置命令（服务运行中也可执行，读的是 SQLite 备份 API 的一致快照）：
+
+```bash
+python -m reno backup --out /srv/reno-backup-20261130            # 数据库
+python -m reno backup --out /srv/reno-backup-20261130 --include-media
+python -m reno backup-verify --out /srv/reno-backup-20261130     # 退出码 0 才可信
+```
+
+`backup-verify` 重新校验 sha256、`integrity_check`、外键、关键表行数、`library_id` 与全文索引是否存在；目标目录里只有 `reno.db` 与 `backup-manifest.json`。它不替代上述个人域附件备份流程。
+
 ### 4.1 个人域与数据库升级（2026-09-30）
 
 普通 `db.connect()` 只校验数据库兼容性，不迁移表。全新服务启动可以初始化空库；已有旧库需在维护窗口执行显式迁移。迁移在打开SQL连接前要求生命周期锁设施已存在，普通 `migrate-db` 不隐式创建设施。Linux默认路径示例：
