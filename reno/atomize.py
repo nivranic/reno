@@ -17,9 +17,27 @@ TAX = taxonomy()
 
 
 class AtomizeError(ValueError):
+    """Pipeline failure that keeps its machine code and still explains itself.
+
+    The pipeline stores `str(error)` for the user (task panel, run log), so a
+    bare code like ATOMIZE_EMPTY_TIMELINE reads as noise; `.code` stays stable
+    for callers that branch on it.
+    """
+
+    MESSAGES = {
+        "ATOMIZE_SOURCE_MISSING": "视频记录不存在，无法生成知识原子",
+        "ATOMIZE_EMPTY_TIMELINE": "没有可用的文字素材（语音识别与 OCR 都为空），无法生成知识原子；纯音乐或无声视频会这样",
+        "ATOMIZE_TRANSACTION_OPEN": "生成时数据库事务未关闭，已中止；请重试",
+        "ATOMIZE_EMPTY_RESULT": "模型没有返回可用的知识原子，已中止；可重试或换一个视频",
+    }
+
     def __init__(self, code):
         self.code = code
         super().__init__(code)
+
+    def __str__(self):
+        message = self.MESSAGES.get(self.code)
+        return f"{self.code}：{message}" if message else self.code
 
 
 @dataclass(frozen=True, slots=True)
