@@ -27,7 +27,7 @@ from .evidence_identity import canonical_json, atom_fingerprint
 _answer_cache: "OrderedDict[str, dict]" = OrderedDict()
 _CACHE_MAX = 64
 _cache_lock = threading.RLock()
-RETRIEVAL_POLICY_VERSION = 4
+RETRIEVAL_POLICY_VERSION = 5
 ANSWER_POLICY_VERSION = 5
 FILTER_FIELDS = {"category", "space", "stage", "dimension", "polarity", "status"}
 CONDITION_KEYS = {"空间", "部位", "基层", "材料", "规格", "环境", "工艺", "设备", "地域", "时间", "适用对象"}
@@ -35,6 +35,42 @@ _CJK = re.compile(r"[\u4e00-\u9fff]")
 _CITATION = re.compile(r"\[([0-9]+)\]")
 _SUBJECT_CHAR_LIMIT = 48
 _MIN_SUBJECT_OVERLAP = 4
+
+
+def _cjk_bigrams(text: str) -> set[str]:
+    chars = _CJK.findall(text or "")
+    return {chars[index] + chars[index + 1] for index in range(len(chars) - 1)}
+
+
+def _rerank_by_subject(con, hits: list[str], phrase_count: int, question: str,
+                       promoted: set[str]) -> list[str]:
+    """Stable rank-only pass after the literal phrase region.
+
+    An atom whose own subject repeats more of the question's CJK bigrams comes
+    first; subject hits already promoted keep their promoted order ahead of the
+    rest. No atom is dropped, ties keep the FTS/synonym order, and an atom
+    without a subject is not invented as a match.
+    """
+    tail = hits[phrase_count:]
+    if len(tail) < 2:
+        return hits
+    query = _cjk_bigrams(question)
+    if not query:
+        return hits
+    subjects = {row[0]: row[1] for row in con.execute(
+        "SELECT id,subject FROM knowledge_atom WHERE id IN (SELECT value FROM json_each(?))",
+        (canonical_json(tail),)) if isinstance(row[1], str)}
+
+    def rank(item: tuple[int, str]) -> tuple[int, int, int]:
+        index, aid = item
+        if aid == hits[0] or aid in promoted:
+            return (0, 0, index)
+        subject = subjects.get(aid)
+        overlap = len(_cjk_bigrams(subject) & query) if subject else 0
+        return (1, -overlap, index)
+
+    ordered = [aid for _, aid in sorted(enumerate(tail), key=rank)]
+    return [*hits[:phrase_count], *ordered]
 
 
 def _subject_matches(subjects: Iterable[tuple[str, str]], question: str,
@@ -148,6 +184,7 @@ def retrieve(con, question: str, k: int = 24, atoms_by_id: dict | None = None,
                 and all(atom.get(key) == value for key, value in filters.items())]
     else:
         hits, phrase_count = _collect(question, k * 2)
+        promoted: set[str] = set()
         if len(hits) < k:
             for variant in expand_synonyms(question)[:4]:
                 variant_hits, _ = _collect(variant, k)
@@ -163,8 +200,11 @@ def retrieve(con, question: str, k: int = 24, atoms_by_id: dict | None = None,
                 question, allow_paraphrase=not phrase_count and bool(hits) and k > 1)
             if exact:
                 hits = list(dict.fromkeys([*hits[:phrase_count], *exact, *hits[phrase_count:]]))
+                promoted.update(exact)
             elif supplement is not None and supplement != hits[0]:
                 hits = [hits[0], supplement, *(aid for aid in hits[1:] if aid != supplement)]
+                promoted.add(supplement)
+        hits = _rerank_by_subject(con, hits, phrase_count, question, promoted)
     selected = [atoms[aid] for aid in hits if aid in atoms][:k]
     if owns_atom_map:
         for atom in selected:
@@ -246,11 +286,6 @@ def retrieval_question(question: str, history: list[dict], context: dict) -> tup
 
 _WEAK_MIN_QUERY_BIGRAMS = 5
 _WEAK_TEXT_FIELDS = ("claim", "reason", "category", "space")
-
-
-def _cjk_bigrams(text):
-    chars = _CJK.findall(text or "")
-    return {chars[index] + chars[index + 1] for index in range(len(chars) - 1)}
 
 
 def _material_relevance(atoms, question):

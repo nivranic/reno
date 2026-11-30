@@ -247,3 +247,45 @@ def test_unclear_pronoun_requests_clarification_without_model(env, monkeypatch):
     monkeypatch.setattr(ask.llm, "chat", lambda *a, **k: pytest.fail("must not call a model"))
     result = ask.ask("那个呢？")
     assert result["retrieval_scope"] == "needs_clarification" and result["refs"] == []
+
+
+class _Subjects:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def execute(self, _sql, _parameters):
+        return iter(self.rows)
+
+
+def test_subject_overlap_rank_keeps_the_first_hit_and_promoted_order():
+    hits = ["a", "c", "b", "d"]
+    subjects = _Subjects([("a", "无关主题"), ("b", "瓷砖空鼓判断"), ("c", "空鼓处理"), ("d", "层高")])
+    # 首位是既有 FTS 第一名，重排不允许把它挤下去；b 与查询共享三个词组，c 两个。
+    assert ask._rerank_by_subject(subjects, hits, 0, "瓷砖空鼓怎么处理？", set()) == ["a", "b", "c", "d"]
+    # 已由精确主题推上来的原子保持在前，不被后续重叠挤到后面。
+    assert ask._rerank_by_subject(subjects, hits, 0, "瓷砖空鼓怎么处理？", {"d"}) == ["a", "d", "b", "c"]
+    # 短语命中区不参与重排，其后的原子仍按重叠度排。
+    assert ask._rerank_by_subject(subjects, ["p", "a", "c", "b"], 1, "瓷砖空鼓怎么处理？", set()) == ["p", "b", "c", "a"]
+
+
+def test_subject_overlap_rank_does_not_invent_a_subject_or_reorder_without_query():
+    hits = ["a", "b", "c"]
+    subjects = _Subjects([("a", None), ("b", "瓷砖空鼓判断"), ("c", "空鼓")])
+    assert ask._rerank_by_subject(subjects, hits, 0, "", set()) == ["a", "b", "c"]
+    assert ask._rerank_by_subject(subjects, ["a", "c", "b"], 0, "空鼓", set()) == ["a", "c", "b"]
+
+
+def test_retrieve_routes_hits_through_the_subject_overlap_rank(env, monkeypatch):
+    con, client = env
+    seen = {}
+    original = ask._rerank_by_subject
+
+    def spy(connection, hits, phrase_count, question, promoted):
+        seen["call"] = (list(hits), phrase_count, question, set(promoted))
+        return original(connection, hits, phrase_count, question, promoted)
+
+    monkeypatch.setattr(ask, "_rerank_by_subject", spy)
+    assert ask.retrieve(con, "防水材料", k=5)
+    hits, phrase_count, question, promoted = seen["call"]
+    assert question == "防水材料" and hits
+    assert type(phrase_count) is int and type(promoted) is set
