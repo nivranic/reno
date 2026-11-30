@@ -29,6 +29,7 @@
 - 产品检索与问答评测模块本轮在隔离短路径库通过：`tests/test_product_retrieval.py tests/test_product_question_evaluation.py` 共 **36 项通过**，27.84 秒，退出 0，夹具已清理。该结果是产品检索规则与评测集的回归，不等同于真实采集新样本或真实模型问答。
 - 跨平台矩阵本轮补上了 Ubuntu 一侧：WSL Ubuntu 24.04.2 + 既有 Linux CPython 3.12.10 测试 venv（依赖版本与 `requirements.txt` 一致），直接跑同一工作区源码。短回归 49 项通过（27.82 秒）、调度整文件 **3 项通过**（190.45 秒）、相邻四套件 **103 项通过**（313.34 秒），均退出 0。Windows 同套调度回归为 409–439 秒且第三次失败；这与文件系统调用成本差异一致，但 Windows 仍是目标平台。Ubuntu 前端、部署驱动与目标机部署未跑。[矩阵回执](../data/t16-admitted-resume-double-20261130/CURRENT-STATUS-01.md)
 - 跨平台发布路径补跑部署驱动回归：Windows **32 passed, 77 skipped**（15.96 秒）；Ubuntu **107 passed, 2 skipped**（63.55 秒，跳过项需要 root），均退出 0。仅覆盖部署驱动、辅助工具与 TLS 环回的离线用例；真实 systemd 临时单元、目标机部署、公网 TLS 与现用实例切换仍未执行。[部署矩阵回执](../data/deploy-matrix-20261130/CURRENT-STATUS-01.md)
+- 本轮改动后的基线复跑：`tests/test_import_tasks.py tests/test_asr_audio.py tests/test_storage_startup.py` **49 passed**，48.53 秒，退出 0。T16 断点仍不可执行：约定的 General 工作包 `reno-owner-source-bridge-r1562`（`NEXT.md`/`STATUS.json`）在 `E:\Mix\project`、`D:\`、`F:\` 常见位置均未找到，需要用户给出路径。[T16 历史断点](AGENT-HANDOFF-2026-11-21.md)
 - A16 实体手机本轮未执行：本机 `adb` 不在 PATH，未观察到已连接设备；真机中文输入、相机、前后台/恢复和现场工序仍待有设备时按 `docs/mobile-h5-checklist.md` 进行。WSL 内早期会话遗留的临时目录（`/var/tmp/reno-ci-runtime-20261128.Vlhznp` 1.5 GB、`/var/tmp/reno-s07-linux-ZYxWBz2x` 18 GB、`/var/tmp/reno-current-backend-1m_5dg0a` 887 MB）不是本轮产物，未删除，待用户决定。
 
 ### 接手后立即执行
