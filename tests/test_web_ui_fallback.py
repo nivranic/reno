@@ -26,6 +26,8 @@ def make_library(tmp_path, monkeypatch, *, web_ui):
     con.execute("INSERT INTO evidence_ref(atom_id,video_id,modality,start_ms,end_ms,evidence_text) "
                 "VALUES('classic-atom','BVclassic','asr',1000,3000,'闭水试验要满 24 小时')")
     con.commit()
+    # atom_fts has no triggers: the product's write path fills it explicitly.
+    db.fts_reseed(con)
     con.close()
     return root
 
@@ -50,7 +52,8 @@ def test_classic_pages_render_without_the_spa(classic_client, route):
 def test_classic_search_renders_results(classic_client):
     response = classic_client.get("/search", params={"q": "闭水"})
     assert response.status_code == 200
-    assert "闭水" in response.text
+    # The query is echoed in the input box, so assert on the atom itself.
+    assert "闭水试验要满 24 小时" in response.text
 
 
 def test_classic_video_page_shows_the_atom(classic_client):
@@ -75,5 +78,6 @@ def test_react_mode_serves_the_spa_instead(tmp_path, monkeypatch):
             assert response.status_code == 200
             assert "/assets/index-" in response.text
             assert "htmx.org" not in response.text
+
 
 
