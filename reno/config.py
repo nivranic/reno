@@ -151,8 +151,15 @@ def local_path() -> Path:
 
 
 def _read_local(local: Path) -> dict:
-    if not local.exists() and "RENO_CONFIG_FILE" not in os.environ:
-        return {}
+    if not local.exists():
+        if "RENO_CONFIG_FILE" not in os.environ:
+            return {}
+        # An explicit path is a promise the file exists; say which one is missing
+        # and how to recover instead of a bare ENOENT from read_text.
+        raise FileNotFoundError(
+            errno.ENOENT,
+            "RENO_CONFIG_FILE 指向的文件不存在；改成指向已存在的 JSON，或删除该环境变量用默认配置",
+            str(local))
     data = json.loads(local.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("Config JSON must be an object")

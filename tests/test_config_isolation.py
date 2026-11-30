@@ -270,3 +270,23 @@ def test_service_refuses_missing_explicit_config_before_start(prepared):
         assert not local.exists()
     finally:
         local.write_bytes(saved)
+
+def test_missing_explicit_config_names_the_path_and_the_remedy(tmp_path):
+    root = tmp_path / "qa"
+    root.mkdir()
+    missing = root / "config.test.json"
+    env = clean_env(root, missing)
+    probe = (
+        "from reno import config\n"
+        "try:\n"
+        "    config.get('node_role')\n"
+        "except FileNotFoundError as error:\n"
+        "    print(type(error).__name__, error.errno, error.filename)\n"
+        "    print(str(error))\n"
+    )
+    result = run_python(probe, env)
+    assert result.returncode == 0, result.stderr
+    first = result.stdout.splitlines()[0]
+    assert "FileNotFoundError 2" in first
+    assert str(missing) in first
+    assert "RENO_CONFIG_FILE" in result.stdout and "删除该环境变量" in result.stdout
