@@ -350,6 +350,11 @@ def known_cleanup_fault(root, case):
     import pytest
     from reno import personal_authority_replica_group as group
     from reno import storage_lifecycle as lifecycle
+    # The operation module reads ctypes prototypes while it is imported, so it
+    # must be loaded before the observer below replaces those functions. Import
+    # order keeps this scenario about cleanup responsibility; production never
+    # installs the observer, and every other scenario here imports first too.
+    from reno import personal_authority_replica_operation  # noqa: F401
     from tests.test_personal_authority_replica_group import native_return_trace, make_profile, close_successfully, no_history
     if case != "cleanup-bookkeeping-raised" and os.name != "nt":
         raise ValueError("This fixed ancillary scenario requires Windows")
