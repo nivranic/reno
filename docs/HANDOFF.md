@@ -42,7 +42,7 @@
 - 本轮改动后的基线复跑：`tests/test_import_tasks.py tests/test_asr_audio.py tests/test_storage_startup.py` **49 passed**，48.53 秒，退出 0。T16 断点仍不可执行：约定的 General 工作包 `reno-owner-source-bridge-r1562`（`NEXT.md`/`STATUS.json`）在 `E:\Mix\project`、`D:\`、`F:\` 常见位置均未找到，需要用户给出路径。[T16 历史断点](AGENT-HANDOFF-2026-11-21.md)
 - A16 实体手机本轮未执行：本机 `adb` 不在 PATH，未观察到已连接设备；真机中文输入、相机、前后台/恢复和现场工序仍待有设备时按 `docs/mobile-h5-checklist.md` 进行。WSL 内早期会话遗留的临时目录（`/var/tmp/reno-ci-runtime-20261128.Vlhznp` 1.5 GB、`/var/tmp/reno-s07-linux-ZYxWBz2x` 18 GB、`/var/tmp/reno-current-backend-1m_5dg0a` 887 MB）不是本轮产物，未删除，待用户决定。
 - 跨平台前端矩阵补上 Ubuntu 一侧（WSL Ubuntu 24.04.2，一次性 Node `v22.22.1` 根目录）：`npm ci` 8 秒、`tsc --noEmit` 7 秒、Vitest **342 项 / 42 个文件全部通过**（11.02 秒）、`vite build` 3.48 秒。Linux 重建的 49 个 `dist` 文件与 Windows 工作区、交付候选包 `frontend-dist.tgz` **逐字节相同**（清单 SHA-256 `c4f580da…e0d5`）。直连 `nodejs.org` 在本机 WSL 只有约 50 KB/s（已终止该次尝试），改用项目此前已用于 Playwright 的 npmmirror 二进制站。[Ubuntu 前端证据](../data/frontend-ubuntu-20261130/CURRENT-STATUS-01.md)
-- 浏览器回归第一次跑在**交付候选的 `dist`** 上：真实 Chromium + 隔离 QA Home + 真实 FastAPI（模型为桩）。主跑 17 个 spec 得 **52 passed / 3 failed / 11 skipped / 3 did not run**（2.2 分钟）；再用两个专用夹具补跑「个人镜像只读」**4 passed** 与「云同步状态」**6 passed**，三次合计 79 项、**62 passed**。仍失败 2 项都是夹具前置缺口：`budget-task-fixture.json` 在仓库里没有生成器；工作台模态筛选断言所用的合成夹具只有 `asr` 证据，关掉 OCR 后计数仍为 37（失败快照显示 OCR 已取消 `[pressed]`、库内 `evidence_ref` 模态全为 `asr`，均为原始证据）。`sync-chain`、`sync-recovery` 需要 `run_sync_scenario.py` 场景，未跑。未改前端代码、构建配置或 spec。[浏览器证据](../data/frontend-browser-20261130/CURRENT-STATUS-01.md)
+- 浏览器回归跑在**交付候选的 `dist`** 上：真实 Chromium + 隔离 QA Home + 真实 FastAPI（模型为桩）。首轮主跑 17 个 spec 得 52 passed / 3 failed，两项失败经原始证据判定为夹具前置缺口；随后按证据修订夹具（每个 QA 视频各一条 `ocr_span`、复核对账样本补一条 OCR 事件）并把两个缺夹具的用例改成套件既有的显式跳过，重跑主跑 **53 passed / 16 skipped / 0 failed**（1.6 分钟），模态筛选断言在真实浏览器里通过且未放宽。再用专用夹具补跑「个人镜像只读」**4 passed** 与「云同步状态」**6 passed**，三次合计 **63 passed**。剩余 skip：`sync-chain`（需另一份已完成清单）、`sync-recovery` 5 项（需 `run_sync_scenario.py --recovery --keep-server`）与已由专用夹具覆盖的 cloud-read/sync-status。夹具脚本与两份 spec 门控的改动见提交说明；`app/`、`reno/`、`frontend/src/` 未改。[浏览器证据](../data/frontend-browser-20261130/CURRENT-STATUS-01.md)
 - 真实模型验收仍被有意门禁挡着：按 `docs/robustness-report.md` 设 `RENO_LLM_TESTS=1` 跑 `tests/test_llm_robustness.py` 实测得到 **4 skipped**（0.49 秒），因为 `tests/conftest.py::pytest_sessionstart` 会把 `RENO_LLM_TESTS` 强制回 `0`、清空全部 `RENO_*` 并指向空凭据配置，注释写明「真实模型探针需要单独授权的 harness」。本轮未读 `config.local.json` 的 key、未发起任何付费模型调用；要补这一格需要用户授权的 harness（或明确允许使用本机 key 做一次小样本）。[门禁证据](../data/real-model-20261130/CURRENT-STATUS-01.md)
 
 ### 接手后立即执行
@@ -81,14 +81,14 @@ Push-Location frontend; npx playwright test tests\e2e\inbox.spec.ts tests\e2e\se
 NODE_BASE_URL=https://cdn.npmmirror.com/binaries/node bash /mnt/e/Mix/project/reno/data/frontend-ubuntu-20261130/run_ubuntu_frontend.sh <token>
 ```
 
-补齐顺序建议：① 给 `scripts/prepare_product_fixture.py` 增加混合模态证据（让工作台模态筛选断言有前提），并补 `budget-task-fixture.json` 的生成器；② 用 `scripts/run_sync_scenario.py` 跑 `--recovery --keep-server` 与完整链，补 `sync-recovery`、`sync-chain` 两组；③ 真实模型与 VLM 需先取得用户授权再跑一次性 harness（当前 pytest 门禁会强制跳过）。[浏览器证据](../data/frontend-browser-20261130/CURRENT-STATUS-01.md) · [Ubuntu 前端证据](../data/frontend-ubuntu-20261130/CURRENT-STATUS-01.md)
+补齐顺序建议：① 已完成——`prepare_product_fixture.py` 已给每个 QA 视频补 OCR 事件、`reconciliation_fixture.py` 补一条复核对账 OCR 事件，工作台模态筛选用例转绿；`budget-task-fixture.json` 仍无生成器，用例现为显式跳过，要恢复它需按 `reno/budget_schema.py` 的 CHECK 条件造出 `indeterminate` 尝试与等待任务；② 用 `scripts/run_sync_scenario.py` 跑 `--recovery --keep-server` 与完整链，补 `sync-recovery`、`sync-chain` 两组；③ 真实模型与 VLM 需先取得用户授权再跑一次性 harness（当前 pytest 门禁会强制跳过）。[浏览器证据](../data/frontend-browser-20261130/CURRENT-STATUS-01.md) · [Ubuntu 前端证据](../data/frontend-ubuntu-20261130/CURRENT-STATUS-01.md)
 
 ### 长期待验收与升级
 
 | 优先顺序 | 能力 | 下一项验收 |
 | --- | --- | --- |
 | 1 | 本地可用版、可靠采集和检索 | 候选已从当前 HEAD `cc3a7c5` 重建并完成启动与导入 worker 冒烟；同义问法与无材料问题已补样本并修好三个词表缺口，真实语料探测发现“无材料不拒绝”和通用原子污染（词面阈值候选已否决）。剩余：VLM 和抖音下载各自补实证；真实模型这一格被 `tests/conftest.py` 的凭据门禁挡住，需要用户授权的 harness（设 `RENO_LLM_TESTS=1` 仍是 4 skipped）；检索相关性需语义重排/词表设计。 |
-| 2 | 恢复与跨平台发布 | Windows 原期限失败已定位到共享 `publish` 的重复校验，但复跑余量不足（详见上文归因与决策材料）；Ubuntu 后端回归矩阵（49+3+103 项）、两平台部署驱动回归（32/107 项）、**Ubuntu 前端（342 项 + 可复现 `dist`）** 与**交付候选 `dist` 的浏览器回归（三次运行 62 项通过）** 已通过。9 项授权的 Nginx/TLS 环回测试已通过并清退。目标机部署、公网 TLS、现用实例切换与两个 sync 场景（`run_sync_scenario.py`）需单独验收。 [部署手册](deploy.md) |
+| 2 | 恢复与跨平台发布 | Windows 原期限失败已定位到共享 `publish` 的重复校验，但复跑余量不足（详见上文归因与决策材料）；Ubuntu 后端回归矩阵（49+3+103 项）、两平台部署驱动回归（32/107 项）、**Ubuntu 前端（342 项 + 可复现 `dist`）** 与**交付候选 `dist` 的浏览器回归（三次运行 63 项通过，主跑 53 passed / 0 failed）** 已通过。9 项授权的 Nginx/TLS 环回测试已通过并清退。目标机部署、公网 TLS、现用实例切换与两个 sync 场景（`run_sync_scenario.py`）需单独验收。 [部署手册](deploy.md) |
 | 3 | 移动现场试用 | Android 模拟器已覆盖原生相机、拼音选字及 IndexedDB 强停后恢复。沿 A16 用实体手机核对中文输入、相机、前后台、恢复和同请求重试，再用真实材料完成一个现场工序。 [移动验收](mobile-h5-checklist.md) |
 | 4 | 个人主实例与可撤销分享 | 已有隔离冷启动续作、提交和重启证据。完成正常产品写入入口、原主持久停写、切主、撤销传播和回退，逐项留原回执。 [权威接口](personal-authority-status.md) |
 | 5 | 兼容性及条件功能 | P06 继续核实七份历史原始来源。T16 从最新 General 工作包的 `NEXT.md` 和 `STATUS.json` 确认断点，完成 selector 与产品导入证据。T15 已做模拟，等有真实报价与对应变更再验。 [General 历史断点](AGENT-HANDOFF-2026-11-21.md) · [长期方案](plans/2026-09-30-product-evolution.md) |
