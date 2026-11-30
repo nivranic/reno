@@ -87,6 +87,7 @@ scp reno-data.tgz reno-dist.tgz user@server:/tmp/
 ```
 
 要点：
+- 前端必须落到 `<base>/frontend/dist`（`index.html` 与 `assets/` 同级）；解到别处时 `web_ui=auto` 会打印「前端构建不完整」并回退经典界面，`web_ui=react` 则直接启动失败并给出重建命令——两种都不会静默起一个没有 SPA 的站点。服务起来后用 `curl -s http://127.0.0.1:8765/ | grep -o '/assets/index-[^"]*\.js'` 确认取到真实包。
 - 从准备部署的干净工作树构建，记录 `git rev-parse HEAD` 的输出及 Node/npm 版本。构建完成后运行 `pack-dist`，命令会输出归档的 SHA-256。构建目录的相对路径和文件内容相同，使用同一 Python/zlib 版本会得到逐字节相同的归档，文件时间、权限和遍历顺序均可不同。将提交和归档摘要分别设为 `RENO_SOURCE_COMMIT` 和 `RENO_DIST_SHA256`，并按 §2 传入部署命令。脚本在更新代码和安装依赖前预检归档，解包时再次校验实际读取的归档字节。任一次摘要校验失败都会中止，已安装的前端目录会保留。
 - `data/` 只打包 `reno.db`：部署脚本导入端也是白名单（只收 reno.db），
   `dy_cookies.txt`（平台登录态）与 `reno.db.bak-*` 永不上云。

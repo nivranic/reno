@@ -24,7 +24,7 @@
 .\.venv\Scripts\python.exe -m reno serve          # http://127.0.0.1:8765
 ```
 
-- **收尾候选**：`data/release-candidates/2026-11-30-head-r56`（commit `8792b55`，301 输入、闸门 301/301、三冒烟 passed）；它与 r55 的生产归档逐字节相同，r55 的 Ubuntu 整包闭环（init-db → backup → verify → restore → 恢复库启动）同样覆盖它。
+- **收尾候选**：`data/release-candidates/2026-11-30-head-r56`（commit `8792b55`，301 输入、闸门 301/301、三冒烟 passed）；它与 r55 的生产归档逐字节相同，r55 的 Ubuntu 整包闭环（init-db → backup → verify → restore → 恢复库启动）同样覆盖它。第 57 轮补掉一个启动级坑：`frontend/dist` 存在但缺 `index.html`/`assets/` 时原来会抛裸 `RuntimeError` 直接起不来，现在 `auto` 回退经典界面并打印"前端构建不完整"，显式 `react` 才报错并给出重建命令；12 条用例两平台各 passed，部署文档补了落盘位置与 `/assets/index-` 自检。
 - **回归口径**：产品面 27 文件（命令见 [证据 §33](../data/qa-retrieval-20261130/CURRENT-STATUS-01.md)）；各专项结果见同文件 §27–§33。`tests/` 整树（429 文件 / 15,512 项）不是验收口径：两个 T16 密封夹具在收集期就要求"当天首次导入"，个人域密封测试绑定旧修订。下面保留的历史记录不覆盖本节结论。
 ### 本轮导入验收
 
@@ -557,6 +557,7 @@ V3的r1538／r1539补齐Proxy clear数据借用和row4完整来源消费，分�
 r1542为30源／2,624,687 B，owner十九处修改，其余29源及指定精确域／ModuleSpec fallback／owning清理保持，完整正逆像、源码和最终记录独立复审通过。五class来源快照的初捕、计数、捕获与实际source消费者接入dict subclass物理扫描。候选9个实际C helper和2个enum提取后编译进隔离扩展，13项实际C回归通过。实际include为5,656 B，相对5,476 B的LF文本发生180处LF到CRLF转换，原输入和结果保留。
 
 新完整owner的MSVC语法检查仍为exit 2，801 B原日志报告complete_loader_record_selection缺定义。全部三项缺正文为finish_workspace_capture_prepare、loader_exec_dispatch和complete_loader_record_selection。源码入口为General的reno-workspace-raw-class-dict-r1542/working-01，候选安装、完整counter／State／witness／dispatcher及startup验证仍待完成。workspace实际分配和释放provider、M/D/H、完整构建／链接／ABI、COMPAT、物理成本及原完整产品目标继续推进，goal保持active。
+
 
 
 

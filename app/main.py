@@ -158,7 +158,18 @@ def create_app(*, start_worker: bool = False) -> FastAPI:
         return response
 
     ui = config.get("web_ui", "auto")
-    use_react = (ui == "react") or (ui == "auto" and DIST.exists())
+    # A half-extracted frontend-dist.tgz leaves frontend/dist present but
+    # unusable; mounting that crashes the whole server. auto falls back to the
+    # classic pages with a warning, an explicit react stays a hard failure.
+    missing = [name for name in ("index.html", "assets") if not (DIST / name).exists()]
+    if ui == "react" and missing:
+        raise RuntimeError(
+            f"web_ui=react 但前端构建不完整：{DIST} 缺少 {'、'.join(missing)}；"
+            "重新构建前端（cd frontend && npm run build）或把 web_ui 改回 auto/classic。")
+    if ui == "auto" and missing and DIST.exists():
+        print(f"[serve] 前端构建不完整：{DIST} 缺少 {'、'.join(missing)}；"
+              "已回退经典界面，重新构建前端后重启即可恢复 SPA。", file=sys.stderr)
+    use_react = (ui == "react") or (ui == "auto" and DIST.exists() and not missing)
 
     if use_react:
         from fastapi.responses import FileResponse, JSONResponse

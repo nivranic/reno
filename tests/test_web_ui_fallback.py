@@ -81,3 +81,40 @@ def test_react_mode_serves_the_spa_instead(tmp_path, monkeypatch):
 
 
 
+
+def _app_with_dist(tmp_path, monkeypatch, *, web_ui, files):
+    make_library(tmp_path, monkeypatch, web_ui=web_ui)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for relative in files:
+        target = dist / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("<html><script src='/assets/index-x.js'></script></html>"
+                          if relative.endswith(".html") else "//js", encoding="utf-8")
+    import app.main as main
+    monkeypatch.setattr(main, "DIST", dist)
+    return main
+
+
+def test_auto_falls_back_to_classic_when_the_dist_is_incomplete(tmp_path, monkeypatch, capsys):
+    main = _app_with_dist(tmp_path, monkeypatch, web_ui="auto", files=["index.html"])
+    with TestClient(main.create_app(start_worker=False)) as client:
+        response = client.get("/")
+    assert response.status_code == 200
+    assert "htmx.org" in response.text
+    assert "前端构建不完整" in capsys.readouterr().err
+
+
+def test_auto_serves_the_spa_when_the_dist_is_complete(tmp_path, monkeypatch):
+    main = _app_with_dist(tmp_path, monkeypatch, web_ui="auto",
+                          files=["index.html", "assets/index-x.js"])
+    with TestClient(main.create_app(start_worker=False)) as client:
+        body = client.get("/").text
+    assert "/assets/index-x.js" in body
+    assert "htmx.org" not in body
+
+
+def test_react_with_an_incomplete_dist_fails_loudly(tmp_path, monkeypatch):
+    main = _app_with_dist(tmp_path, monkeypatch, web_ui="react", files=["index.html"])
+    with pytest.raises(RuntimeError, match="前端构建不完整"):
+        main.create_app(start_worker=False)
