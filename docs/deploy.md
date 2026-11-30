@@ -105,6 +105,11 @@ scp reno-data.tgz reno-dist.tgz user@server:/tmp/
   `.venv/bin/python -m reno storage-status --detail` 可列出每个根的 mode/owner，
   并直接给出需要执行的 `chmod 600` 命令；返回非 0 表示仍有根不达标。
 
+  这条命令还兼作打包自检：`production.tar.gz` 只收清单内的生产文件。解包并执行
+  `reno init-db` 后先跑一次，未创建四个标记时返回 1（verdict
+  `STORAGE_NOT_INITIALIZED`，属预期，`reno serve` 启动时会创建）；服务起来后再跑
+  应返回 0 且 `verdict: ok`。**若报 `ImportError`，说明包漏了模块，不要继续部署。**
+
 ## 4. 运维
 
 ```bash
