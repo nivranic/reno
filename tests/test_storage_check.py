@@ -47,6 +47,8 @@ def test_missing_marker_is_named_per_root(tmp_path, capsys):
     assert cli.main(["storage-status", *arguments(root), "--detail"]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["verdict"] != "ok"
+    assert report["fix"] == []
+    assert "storage-init" in report["advice"]
     media = [item for item in report["roots"] if item["root"] == str(root / "media")]
     assert media and media[0]["marker"] is False and media[0]["content_ok"] is None
 
