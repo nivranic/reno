@@ -4,6 +4,27 @@
 
 本轮收尾基线为 `main` 上包含本节的交付提交。长期目标仍有未完成项。当前会话在交付推送后暂停。用户把接手提示词交给新 Agent 时，即授权它从下面的本地验证开始接续。
 
+### 2026-11-30 收尾状态（第 47–55 轮，本节优先）
+
+本地可用版已在 HEAD `bbf8ef4` 上验证到"新机器能起、能备份、能恢复、能回滚、能真实导入、检索有基线"；剩下的工作都需要授权、设备或目标机。
+
+- **已交付并复验**：发布包输入守卫（`scripts/check_release_inputs.py`，候选构建器自动并入新增生产模块）；首次启动（Windows 空库 **3614 ms**、Linux 包 **1835 ms**，端点全 200）；`reno backup` / `backup-verify` / `restore`（真实库副本 3.16 MB、28 视频/349 原子/918 证据、406 ms；Windows 备份搬到 Ubuntu 恢复并启动，`瓷砖` total 27 两边一致）；`web_ui=classic` 回滚路径（6 路由 200、`htmx.org` 命中、不落 SPA 包）；真实导入（B 站 `BV1GJ411x7h7` 下载 4.69 MB、留 167 帧、ASR 3.0 s，在付费模型前主动停住）；`AtomizeError` 带中文原因；真库检索基线（15 个装修问题全部有结果、粗略 Top1 13/15、域外查询 0 条）；产品面 27 文件双平台 **650 / 653 passed**。
+- **需要你拍板**：
+  1. **真实模型 provider 授权**——决定 atomize / ask 能否真跑（目前只有环回替身）；授权后我用一次性 harness 跑小样本，不读本机 key。
+  2. **抖音匿名 Cookie 试验**——保持待授权（自动审批曾拒绝）。
+  3. **T16 期限方向**——方向 D 实测收益 0.76–1.24 秒、与窗口方差同量级，不足以让该用例稳定通过；要么选更大的核验削减，要么把该用例登记为 Windows 负载敏感已知失败。两条都不改 10 秒期限、两次物理锁核验与测试正文。
+  4. **打包与冒烟脚本入库**——目前只有清单守卫进了版本控制，`build_candidate.py` / 三个冒烟仍在 `data/release-candidates/`。
+  5. **目标机部署 / 公网 TLS / 现用实例切换**——需要目标环境与授权（本轮 Nginx 授权已用完）。
+  6. **P06 七个历史来源**（你处没有备份）与 **A16 真机**（本机无 `adb`/设备）。
+- **下一条可执行命令**：
+
+```powershell
+.\.venv\Scripts\python.exe -m reno backup --out D:\reno-backup
+.\.venv\Scripts\python.exe -m reno backup-verify --out D:\reno-backup
+.\.venv\Scripts\python.exe -m reno serve          # http://127.0.0.1:8765
+```
+
+- **回归口径**：产品面 27 文件（命令见 [证据 §33](../data/qa-retrieval-20261130/CURRENT-STATUS-01.md)）；各专项结果见同文件 §27–§33。`tests/` 整树（429 文件 / 15,512 项）不是验收口径：两个 T16 密封夹具在收集期就要求"当天首次导入"，个人域密封测试绑定旧修订。下面保留的历史记录不覆盖本节结论。
 ### 本轮导入验收
 
 - Home 单条和批量入口提示粘贴小红书完整分享链接并保留查询参数。Cloud 文案列出 B 站和抖音。定向 Vitest 14 项、全量 Vitest 342 项、TypeScript 和 Vite 构建通过。 [入口](../frontend/src/features/inbox/import-dialog.tsx) · [回归](../frontend/src/features/inbox/import-dialog.test.tsx)
@@ -535,6 +556,7 @@ V3的r1538／r1539补齐Proxy clear数据借用和row4完整来源消费，分�
 r1542为30源／2,624,687 B，owner十九处修改，其余29源及指定精确域／ModuleSpec fallback／owning清理保持，完整正逆像、源码和最终记录独立复审通过。五class来源快照的初捕、计数、捕获与实际source消费者接入dict subclass物理扫描。候选9个实际C helper和2个enum提取后编译进隔离扩展，13项实际C回归通过。实际include为5,656 B，相对5,476 B的LF文本发生180处LF到CRLF转换，原输入和结果保留。
 
 新完整owner的MSVC语法检查仍为exit 2，801 B原日志报告complete_loader_record_selection缺定义。全部三项缺正文为finish_workspace_capture_prepare、loader_exec_dispatch和complete_loader_record_selection。源码入口为General的reno-workspace-raw-class-dict-r1542/working-01，候选安装、完整counter／State／witness／dispatcher及startup验证仍待完成。workspace实际分配和释放provider、M/D/H、完整构建／链接／ABI、COMPAT、物理成本及原完整产品目标继续推进，goal保持active。
+
 
 
 
