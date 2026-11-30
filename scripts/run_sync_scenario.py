@@ -26,6 +26,12 @@ import uuid
 
 REPO = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
+# One child step is a full product sync cycle. On a loaded Windows host
+# (antivirus, file indexer and other repositories at the same time) real steps
+# measured up to 114 s and still completed, so this guard only has to stop a
+# genuine hang; stack sampling showed the slow child progressing through
+# heartbeat/pull/publish frames rather than deadlocked.
+CHILD_TIMEOUT_SECONDS = 240
 PERSONAL_TABLES = ("renovation_project", "decision_card", "source_record", "source_attachment",
     "personal_evidence_ref", "checklist_instance", "checklist_item", "checklist_check", "personal_revision", "mutation_receipt")
 
@@ -69,7 +75,7 @@ def child_run(manifest, node, action, *extra, expected=0):
     log = Path(manifest).parent / node / (f"{action}-" + (extra[-1] if extra else "init") + ".log")
     with log.open("wb") as stream:
         result = subprocess.run(child_command(manifest, node, action, *extra), cwd=REPO, env=child_env(),
-            stdout=stream, stderr=subprocess.STDOUT, timeout=90,
+            stdout=stream, stderr=subprocess.STDOUT, timeout=CHILD_TIMEOUT_SECONDS,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     if result.returncode != expected:
         raise RuntimeError(f"Isolated {node} {action} failed (exit {result.returncode}); see {log}")
