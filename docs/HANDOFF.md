@@ -12,7 +12,7 @@
 - **需要你拍板**：
   1. **真实模型 provider 授权**——决定 atomize / ask 能否真跑（目前只有环回替身）；授权后我用一次性 harness 跑小样本，不读本机 key。
   2. **抖音匿名 Cookie 试验**——保持待授权（自动审批曾拒绝）。
-  3. **T16 期限方向**——方向 D 实测收益 0.76–1.24 秒、与窗口方差同量级，不足以让该用例稳定通过；要么选更大的核验削减，要么把该用例登记为 Windows 负载敏感已知失败。两条都不改 10 秒期限、两次物理锁核验与测试正文。
+  3. ~~T16 期限方向~~ **已决（2026-12-01）**：按推荐登记为 Windows 记录增长/负载敏感已知失败，见 [known-failures.md](known-failures.md)。10 秒期限、两处物理锁核验与测试正文均未改；默认运行仍是红，慢机器跑全量时用文档里的 `--deselect` 显式排除。
   4. **打包与冒烟脚本入库**——目前只有清单守卫进了版本控制，`build_candidate.py` / 三个冒烟仍在 `data/release-candidates/`。
   5. **目标机部署 / 公网 TLS / 现用实例切换**——需要目标环境与授权（本轮 Nginx 授权已用完）。
   6. **P06 七个历史来源**（你处没有备份）与 **A16 真机**（本机无 `adb`/设备）。
@@ -558,6 +558,7 @@ V3的r1538／r1539补齐Proxy clear数据借用和row4完整来源消费，分�
 r1542为30源／2,624,687 B，owner十九处修改，其余29源及指定精确域／ModuleSpec fallback／owning清理保持，完整正逆像、源码和最终记录独立复审通过。五class来源快照的初捕、计数、捕获与实际source消费者接入dict subclass物理扫描。候选9个实际C helper和2个enum提取后编译进隔离扩展，13项实际C回归通过。实际include为5,656 B，相对5,476 B的LF文本发生180处LF到CRLF转换，原输入和结果保留。
 
 新完整owner的MSVC语法检查仍为exit 2，801 B原日志报告complete_loader_record_selection缺定义。全部三项缺正文为finish_workspace_capture_prepare、loader_exec_dispatch和complete_loader_record_selection。源码入口为General的reno-workspace-raw-class-dict-r1542/working-01，候选安装、完整counter／State／witness／dispatcher及startup验证仍待完成。workspace实际分配和释放provider、M/D/H、完整构建／链接／ABI、COMPAT、物理成本及原完整产品目标继续推进，goal保持active。
+
 
 
 
