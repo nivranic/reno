@@ -3,6 +3,7 @@ from tests.test_sync_client import media_intent
 from contextlib import contextmanager
 import hashlib
 import json
+from pathlib import Path
 import socket
 import socketserver
 import ssl
@@ -288,6 +289,20 @@ def test_client_tls_context_is_built_once_and_reused(monkeypatch):
     assert built == [transport.certifi.where()]
     # The shared context keeps the same verification contract as before.
     assert first.verify_mode == ssl.CERT_REQUIRED and first.check_hostname is True
+
+
+def test_client_tls_context_follows_a_changed_certifi_bundle(tmp_path, monkeypatch):
+    """The proxy integration test trusts a generated CA by renaming the bundle."""
+    monkeypatch.setattr(transport, "_SSL_CONTEXT", None)
+    real = transport.certifi.where()
+    first = transport._client_ssl_context()
+    other = tmp_path / "other-bundle.pem"
+    other.write_bytes(Path(real).read_bytes())
+    monkeypatch.setattr(transport.certifi, "where", lambda: str(other))
+    second = transport._client_ssl_context()
+    assert second is not first and transport._client_ssl_context() is second
+    monkeypatch.setattr(transport.certifi, "where", lambda: real)
+    assert transport._client_ssl_context() is not second
 
 
 def test_media_uses_shared_longer_deadline_and_still_has_a_total_cap(tmp_path, monkeypatch):

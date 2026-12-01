@@ -24,27 +24,32 @@ DNS_TIMEOUT_SECONDS = 5.0
 CANCEL_POLL_SECONDS = 0.1
 _DNS_SLOTS = threading.BoundedSemaphore(2)
 _SSL_CONTEXT_LOCK = threading.Lock()
-_SSL_CONTEXT = None
+_SSL_CONTEXT = None  # (cafile, context) built most recently
 
 
 def _client_ssl_context():
-    """Return the process-wide client context for the fixed certifi bundle.
+    """Return the shared client context for the bundle certifi names.
 
     Building it costs roughly 0.16-0.47 s on Windows (the PEM bundle is parsed
     and the system store consulted), and every request used to pay that cost
-    because each transport owns its pool. Verification options and the CA
-    bundle are unchanged; the shared context is only used to wrap outgoing
+    because each transport owns its pool. Verification options and the
+    CA bundle are unchanged; the shared context is only used to wrap outgoing
     client connections, which SSLContext supports from multiple threads.
+
+    The cache is keyed by the bundle path. certifi names one bundle for the
+    life of a process, so production still builds it once; a test that points
+    certifi at a generated CA must not receive a context built for another.
     """
     global _SSL_CONTEXT
-    context = _SSL_CONTEXT
-    if context is None:
+    cafile = certifi.where()
+    cached = _SSL_CONTEXT
+    if cached is None or cached[0] != cafile:
         with _SSL_CONTEXT_LOCK:
-            context = _SSL_CONTEXT
-            if context is None:
-                context = ssl.create_default_context(cafile=certifi.where())
-                _SSL_CONTEXT = context
-    return context
+            cached = _SSL_CONTEXT
+            if cached is None or cached[0] != cafile:
+                cached = (cafile, ssl.create_default_context(cafile=cafile))
+                _SSL_CONTEXT = cached
+    return cached[1]
 
 
 class SyncTransportError(Exception):
