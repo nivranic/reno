@@ -9,13 +9,14 @@
 本地可用版已在 HEAD `25ebb6f` 上验证到"新机器能起、能备份、能恢复、能回滚、能真实导入、检索有基线"；剩下的工作都需要授权、设备或目标机。
 
 - **已交付并复验**：发布包输入守卫（`scripts/check_release_inputs.py`，候选构建器自动并入新增生产模块）；首次启动（Windows 空库 **3614 ms**、Linux 包 **1835 ms**，端点全 200）；`reno backup` / `backup-verify` / `restore`（真实库副本 3.16 MB、28 视频/349 原子/918 证据、406 ms；Windows 备份搬到 Ubuntu 恢复并启动，`瓷砖` total 27 两边一致）；`web_ui=classic` 回滚路径（6 路由 200、`htmx.org` 命中、不落 SPA 包）；真实导入（B 站 `BV1GJ411x7h7` 下载 4.69 MB、留 167 帧、ASR 3.0 s，在付费模型前主动停住）；`AtomizeError` 带中文原因；真库检索基线（15 个装修问题全部有结果、粗略 Top1 13/15、域外查询 0 条）；产品面 27 文件双平台 **650 / 653 passed**。
-- **需要你拍板**：
-  1. **真实模型 provider 授权**——决定 atomize / ask 能否真跑（目前只有环回替身）；授权后我用一次性 harness 跑小样本，不读本机 key。
-  2. **抖音匿名 Cookie 试验**——保持待授权（自动审批曾拒绝）。
+- **原待拍板项（均已定，2026-12-01）**：
+  1. **真实模型 provider**——已授权并真跑（编码计划通道 `GLM-5.3-Flash`，[成本说明](cost-notes.md)）。
+  2. **抖音匿名 Cookie 试验**——已完成，结论见「2026-12-01 全局剩余」C 类。
   3. ~~T16 期限方向~~ **已决（2026-12-01）**：按推荐登记为 Windows 记录增长/负载敏感已知失败，见 [known-failures.md](known-failures.md)。10 秒期限、两处物理锁核验与测试正文均未改；默认运行仍是红，慢机器跑全量时用文档里的 `--deselect` 显式排除。
-  4. **打包与冒烟脚本入库**——目前只有清单守卫进了版本控制，`build_candidate.py` / 三个冒烟仍在 `data/release-candidates/`。
-  5. **目标机部署 / 公网 TLS / 现用实例切换**——需要目标环境与授权（本轮 Nginx 授权已用完）。
-  6. **P06 七个历史来源**（你处没有备份）与 **A16 真机**（本机无 `adb`/设备）。
+  4. **打包与冒烟**——已定：三个冒烟脚本入库（`0c036d0`），`build_candidate.py` 不入库。
+  5. **目标机部署 / 公网 TLS / 切换**——见下方 A 类，缺环境与授权。
+  6. **P06 来源 / A16 真机**——见下方 A 类，缺原始媒资与设备。
+- **全局剩余**：见 [2026-12-01 全局剩余](#2026-12-01-全局剩余当前口径)；这些暂时都不自行推进，等指令。
 - **下一条可执行命令**：
 
 ```powershell
@@ -121,7 +122,58 @@ NODE_BASE_URL=https://cdn.npmmirror.com/binaries/node bash /mnt/e/Mix/project/re
 
 补齐顺序建议：① 已完成——`prepare_product_fixture.py` 已给每个 QA 视频补 OCR 事件、`reconciliation_fixture.py` 补一条复核对账 OCR 事件，工作台模态筛选用例转绿；`budget-task-fixture.json` 现有生成器：`scripts/budget_task_fixture.py` + `prepare_product_fixture.py --budget-task`（复用账本的 `OperationSpec/_identity/_json/_digest` 建行，生成后经 `budget_views.inspect` 实读校验），等待任务用例在真实浏览器通过，主跑 **54 passed / 15 skipped**（上一轮 53/16）；② 已完成——完整链与 `sync-chain` 浏览器用例已通过（363.5 秒 / 5 passed）；`--recovery --keep-server` 在安静窗口 **passed**（667.9 秒，恢复子检查全真），`playwright.sync-recovery.config.ts` **5 passed**（42.7 秒），`--stop` 已收尾、端口归零；Ubuntu 侧同场景（不保留服务端）**passed**（383 秒，9 项恢复检查全真，[证据](../data/ubuntu-sync-r25/CURRENT-STATUS-01.md)）。此前失败（90 秒误杀、`SYNC_SOURCE_AUTHORITY_DEADLINE_LIMIT`、`settled()` 诊断、SSL 复用）确认为慢主机窗口，不是场景假设；T16 原用例的期限问题仍单独存在，等 D 或已知失败的方向决定，不改产品期限、也不把场景改成「先 resume 再断言」。③ 真实模型与 VLM 需先取得用户授权再跑一次性 harness（当前 pytest 门禁会强制跳过）。[浏览器证据](../data/frontend-browser-20261130/CURRENT-STATUS-01.md) · [Ubuntu 前端证据](../data/frontend-ubuntu-20261130/CURRENT-STATUS-01.md)
 
-### 长期待验收与升级
+### 2026-12-01 全局剩余（当前口径）
+
+本地可用版主干已闭合；剩下的都不是单靠本会话能推进的。分类如下，逐项都带证据入口，不合并成一张"待验收"。
+
+**A. 需要真实环境或设备（不是技术问题）**
+
+| 项 | 阻碍 |
+| --- | --- |
+| 目标机部署、公网 TLS、现用实例切换 | 缺目标机与 Nginx 授权（本轮授权已用完） |
+| A16 实体手机 | 本机无 `adb`、无设备；模拟器与 Pixel 7 已通过（[第 45–46 轮](../data/qa-retrieval-20261130/CURRENT-STATUS-01.md)） |
+| P06 七份历史来源 | 用户已明确没有备份，除非找到原始媒资否则永久阻塞 |
+| T15 条件功能 | 等真实报价与对应变更 |
+
+**B. 需要长期工程（有设计、无运行证据）**
+
+| 范围 | 还剩什么 |
+| --- | --- |
+| T16 写权切换 / 永久撤销分享 | H01 原生调用与活权（完整 source/caller/state/lifetime、B001/B002、完整 exec dispatch）、H02 完整持久包与恢复、H03/H05 owner/producer 与暂停排空、H04/H06 下游 API/CLI/UI 与永久撤销；F001 的 20.016 秒超时仍未定位 |
+| 个人主实例切换 | 正常产品写入入口、原主持久停写、切主接管、撤销传播、回退，五项都没做（[状态接口](personal-authority-status.md) 明确 `effective_authority_state` 恒为 `unknown`，只做观察，不授予写权/交接权） |
+| 生产云 | 部署与真实平台/网络链全部未验 |
+
+`admitted_resume_double` 已按决定登记为已知失败（[known-failures.md](known-failures.md)），关闭条件是"单次 publish 核验成本与记录数无关"，属于 H01 的一部分。
+
+**C. 需要更多真实数据或产品决策**
+
+| 项 | 现状与缺什么 |
+| --- | --- |
+| 抖音正规采集 | yt-dlp 提取器与匿名 Cookie 不兼容（实测 `Fresh cookies (not necessarily logged in) are needed`）；浏览器抓流地址 + 本地导入手工可行但未产品化 |
+| ASR 质量 | `small` 模型对重口音样本产出 38 段不可用文本（B 站样本逐字正确）；需决定更大模型（一次性下载约 1.5 GB）或人工校正入口 |
+| VLM | 通道已验证（真实帧 6.0 秒合法 JSON），但 `vlm_enabled=false`，未进流水线 |
+| 检索语义 | 同形词误配（`门槛石`→"环保认证门槛"）、短查询不触发 weak；只有 subject 字面重合重排，缺语义重排与固定评测集 |
+| 原子数据质量 | 真跑 ask 时模型指出原子内 `2mm/1.8mm` 单位笔误；需要单位/量纲校验规则 |
+
+**D. 工程卫生（不阻塞产品）**
+
+- 打包脚本 `build_candidate.py` 按用户决定不入库，源码↔候选靠清单闸门绑定；三个冒烟脚本已入库（`scripts/smoke_*.py`）。
+- `tests/` 整树 15,512 项不是验收口径：两个 T16 密封夹具要求"当天首次导入"，个人域密封测试绑定旧修订，红绿须在各自封存工作包里判；实际验收是产品面 27 文件。
+- `judge_models` 分支是死代码（`chat()` 传 `None` 时被 `atomize_model` 覆盖）。
+- 没有 CI：双平台回归、浏览器回归全部手工启动。
+- 启动约 1.3 秒来自 `_capture_graph()`，已决定不优化（完整性信任根）。
+
+**建议的下一步顺序**（用户明确这些暂时都不自行推进，等指令）
+
+1. 把真实验证做成可重复的一天一跑：真库副本 + 15 问评测集 + atomize/ask/VLM 各一次 + 产品面 27 文件。
+2. 抖音采集二选一（产品化浏览器抓流 / 明确写"手动抓流"），并把小红书、抖音样本各扩到 5–10 条。
+3. ASR 决策：大模型 vs 校正入口。
+4. 个人域主实例切换（需两台机器与真实写入）。
+5. 目标机部署，拿到机器和授权后与第 4 项并行。
+
+### 历史验收矩阵（2026-11-30 及以前，保留证据）
+
+> 以下矩阵按当时轮次写成，状态已被上面的「2026-12-01 全局剩余」取代；保留用于追溯证据链接。
 
 | 优先顺序 | 能力 | 下一项验收 |
 | --- | --- | --- |
