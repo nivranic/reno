@@ -38,7 +38,7 @@ sudo bash deploy/deploy.sh --role cloud --tls-domain reno.example.com \
 - `--role cloud`：云端纯服务面——不起流水线 worker、`/api/import` 只入队等本地同步器、
   `glm-5.3*`（coding plan）模型在 llm 层直接拒绝（配错也打不出去）、`/api/config/model` 403。
   云端的 `--api-key-file` 应配 **paas key** 并在 config.local.json 设 `ask_model` 为非 glm-5.3* 的
-  paas 模型（如 glm-4-flash 档），供 `/ask` 使用。密钥为空或只有空白时，`/ask` 直接返回本地检索结果，跳过模型请求和旧模型答案缓存。
+  paas 模型（`ask_model`，为空时回退 `atomize_model`），供 `/ask` 使用；视觉走 `vlm_model`，默认 `GLM-5.3-Flash`（GLM-5.3* 由 `/api/anthropic` 编码计划通道提供服务）。密钥为空或只有空白时，`/ask` 直接返回本地检索结果，跳过模型请求和旧模型答案缓存。
   完整分体架构（家庭机推理 + 定时同步）见 `docs/sync-plan.md`。
 - `--role home`：家庭机全功能（现状行为，显式声明用）。
 
@@ -734,3 +734,4 @@ reno personal-mirror-deliver --apply --operation-id <原UUID> --expected-request
 5 并发的页面请求（JSON 搜索/对比/报告）对单进程 FastAPI + SQLite 是毫秒级负载，
 瓶颈只会出现在：①多人同时看视频（带宽）；②在服务器上跑处理流水线（不建议）。
 轻量云（腾讯/阿里 2C4G 档）绰绰有余。
+

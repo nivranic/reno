@@ -38,7 +38,7 @@ DEFAULTS = {
     "zhipu_base_url": "https://open.bigmodel.cn/api/paas/v4",
     "atomize_model": "GLM-5.3-Flash",
     "judge_models": ["GLM-5.3-Flash"],
-    "vlm_model": "glm-4.6v",
+    "vlm_model": "GLM-5.3-Flash",
     "asr_model": "small",
     "asr_compute": "int8",
     "max_frames_per_video": 22,
@@ -414,3 +414,4 @@ def set_local(updates: dict):
             data = {}
         data.update(updates)
         _write_local_locked(local, data)
+

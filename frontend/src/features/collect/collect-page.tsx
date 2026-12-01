@@ -210,7 +210,7 @@ export default function CollectPage() {
       <StepCard
         n={5}
         title="处理节奏"
-        desc="单日大批量(几十个视频)会触碰 coding plan 配额;建议分日处理,或在配置中切换 glm-4.5-flash(独立配额池)。每个视频约 1-2 万 token,见 docs/cost-notes.md。"
+        desc="单日大批量(几十个视频)会触碰 coding plan 配额;建议分日处理。每个视频约 1-2 万 token,见 docs/cost-notes.md。"
       />
       </> : null}
 
@@ -268,3 +268,4 @@ function StepCard({
     </section>
   );
 }
+

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""VLM step: cloud vision (glm-4.6v) per budget frame - scene observation +
+"""VLM step: cloud vision (config vlm_model, default GLM-5.3-Flash) per budget frame - scene observation +
 subtitle cross-check. This is the feasibility-gap filler: local image
 injection was broken; the cloud channel was verified live during setup."""
 import json
@@ -168,3 +168,4 @@ def _run(con, video_id, frames, model, profile, execution):
             con.rollback()
             raise
     return stats
+

@@ -477,7 +477,7 @@ def health():
         "ok": True,
         "cookies_configured": bool(cookies),
         "vlm_enabled": bool(config.get("vlm_enabled", True)),
-        "atomize_model": config.get("atomize_model", "glm-4.6"),
+        "atomize_model": config.get("atomize_model", "GLM-5.3-Flash"),
         "model_presets": MODEL_PRESETS,
     }
 
@@ -707,3 +707,4 @@ def compare(items: str = "", per_dimension_limit: int = 5, context: str = ""):
                 "per_dimension_limit": per_dimension_limit}
     finally:
         con.close()
+

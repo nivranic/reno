@@ -66,7 +66,8 @@ def _post(path: str, body: dict, timeout: int = 120) -> dict:
                 transport_admission=_coding_plan_admission if _is_anthropic(body.get("model")) else None)
             if response.status >= 400:
                 last = _http_error(response)
-                if response.status in backoffs and attempt < 3:
+                if (response.status in backoffs and attempt < 3
+                        and not _terminal_provider_error(response)):
                     time.sleep(backoffs[response.status][attempt])
                     req = build()
                     continue
@@ -99,24 +100,19 @@ def _coding_plan_admission():
         raise budget_contract.BudgetDeferred("unsupported_capability")
 
 
-def _post_anthropic(messages, model, temperature, max_tokens, timeout) -> str:
-    """chat() path for GLM-5.3* models via /api/anthropic (coding-plan quota).
-    Same backoff policy as _post; JSON tolerance handled by extract_json."""
-    if config.is_cloud():
-        raise RuntimeError("node_role=cloud forbids glm-5.3* (coding-plan) models")
-    system = "\n\n".join(m.get("content", "") for m in messages
-                         if m.get("role") == "system")
-    rest = [{"role": m["role"], "content": m.get("content", "")}
-            for m in messages if m.get("role") != "system"]
-    body = {"model": model,
-            "max_tokens": max(128000, max_tokens),  # cap, not target
-            "temperature": temperature,
-            "messages": rest}
-    if system:
-        body["system"] = system
-    if not config.get("llm_thinking_enabled"):
-        body["thinking"] = {"type": "disabled"}
+def _terminal_provider_error(response) -> bool:
+    """Errors that retrying cannot fix (no balance / expired resource pack)."""
+    try:
+        payload = json.loads(response.body.decode("utf-8"))
+    except Exception:  # noqa: BLE001 - non-JSON body keeps the default policy
+        return False
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return False
+    return str(error.get("code")) in {"1113"} or "余额不足" in str(error.get("message") or "")
 
+
+def _post_anthropic_body(body: dict, timeout: int = 120) -> str:
     def build():
         return urllib.request.Request(
             ANTHROPIC_URL, data=model_budget.payload_bytes(body),
@@ -136,7 +132,8 @@ def _post_anthropic(messages, model, temperature, max_tokens, timeout) -> str:
                 transport_admission=_coding_plan_admission)
             if response.status >= 400:
                 last = _http_error(response)
-                if response.status in backoffs and attempt < 3:
+                if (response.status in backoffs and attempt < 3
+                        and not _terminal_provider_error(response)):
                     time.sleep(backoffs[response.status][attempt])
                     req = build()
                     continue
@@ -156,6 +153,43 @@ def _post_anthropic(messages, model, temperature, max_tokens, timeout) -> str:
             time.sleep(3 * (attempt + 1))
             req = build()
     raise last
+
+
+def _post_anthropic(messages, model, temperature, max_tokens, timeout) -> str:
+    """chat() path for GLM-5.3* models via /api/anthropic (coding-plan quota).
+    Same backoff policy as _post; JSON tolerance handled by extract_json."""
+    if config.is_cloud():
+        raise RuntimeError("node_role=cloud forbids glm-5.3* (coding-plan) models")
+    system = "\n\n".join(m.get("content", "") for m in messages
+                         if m.get("role") == "system")
+    rest = [{"role": m["role"], "content": m.get("content", "")}
+            for m in messages if m.get("role") != "system"]
+    body = {"model": model,
+            "max_tokens": max(128000, max_tokens),  # cap, not target
+            "temperature": temperature,
+            "messages": rest}
+    if system:
+        body["system"] = system
+    if not config.get("llm_thinking_enabled"):
+        body["thinking"] = {"type": "disabled"}
+    return _post_anthropic_body(body, timeout)
+
+
+def _post_anthropic_vision(b64: str, model: str, prompt: str, max_tokens: int) -> str:
+    """vision() path for GLM-5.3* models: image block in the anthropic shape."""
+    if config.is_cloud():
+        raise RuntimeError("node_role=cloud forbids glm-5.3* (coding-plan) models")
+    body = {"model": model,
+            "max_tokens": max(128000, max_tokens),  # cap, not target
+            "temperature": 0.1,
+            "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64",
+                                             "media_type": "image/jpeg",
+                                             "data": b64}},
+                {"type": "text", "text": prompt}]}]}
+    if not config.get("llm_thinking_enabled"):
+        body["thinking"] = {"type": "disabled"}
+    return _post_anthropic_body(body, 90)
 
 
 def chat(messages, model=None, temperature=0.3, max_tokens=4096, json_mode=True,
@@ -248,8 +282,11 @@ def extract_json(text: str):
 def vision(image_path: str, prompt: str, max_tokens=300) -> str:
     with open(image_path, "rb") as f:
         b64 = base64.b64encode(f.read()).decode()
+    model = config.get("vlm_model")
+    if _is_anthropic(model):
+        return _post_anthropic_vision(b64, model, prompt, max_tokens)
     body = {
-        "model": config.get("vlm_model"),
+        "model": model,
         "messages": [{"role": "user", "content": [
             {"type": "image_url",
              "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},

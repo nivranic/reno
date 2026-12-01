@@ -16,7 +16,7 @@ python -m venv .venv
   fastapi "uvicorn[standard]" jinja2 python-multipart httpx pytest
 
 # 2) 配置 config.local.json(已含或参考字段):
-#    zhipu_api_key / atomize_model=glm-4.6 / vlm_model=glm-4.6v / judge_models 回退链
+#    zhipu_api_key / atomize_model=GLM-5.3-FlashX / vlm_model=GLM-5.3-Flash / judge_models 回退链
 
 # 3) 全新安装显式初始化；已有旧库不要执行 init-db
 .venv/Scripts/python -m reno init-db
@@ -61,8 +61,8 @@ cd frontend && npm run dev:mock               # Mock 演示模式(MSW fixture)
 FastAPI ── SQLite(知识、复核、个人记录、任务及 FTS5)
    │
 worker: ingest → media(场景/帧预算) → asr(faster-whisper)
-        → ocr(RapidOCR+水印过滤+span融合) → vlm(glm-4.6v 云视觉)
-        → atomize(glm-4.6 结构化,证据ID强校验) → judge(聚类/冲突)
+        → ocr(RapidOCR+水印过滤+span融合) → vlm(GLM-5.3-Flash 云视觉)
+        → atomize(配置模型，默认 GLM-5.3-FlashX；证据ID强校验) → judge(聚类/冲突)
 ```
 
 ## 关键设计(全部有实验依据,见可行性报告)
@@ -136,3 +136,5 @@ cd frontend && npm run typecheck && npm run test  # 前端单测与类型检查
 - `data/generated/` 报告版本与发布清单（随 RENO_DATA_DIR 重定位）
 - `data/personal-attachments/` 个人附件（通过鉴权API读取）
 - `data/reno.db` SQLite(含 FTS5)
+
+

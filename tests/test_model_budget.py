@@ -614,3 +614,64 @@ def test_role_change_after_dispatch_keeps_complete_response_settlement(environme
     attempt = rows(profile, "budget_attempt")[0]
     assert attempt["state"] == "settled" and attempt["response_complete"] == 1
     assert attempt["outcome"] == "full_result" and attempt["result_storage_state"] == "stored"
+
+def test_vision_uses_the_anthropic_image_block_for_glm53_models(fake_llm, monkeypatch, tmp_path):
+    fake_llm["vlm_model"] = "glm-5.3-synthetic"
+    image = tmp_path / "synthetic-frame.jpg"
+    image.write_bytes(b"synthetic frame bytes")
+    seen = {}
+
+    def spy(body, timeout=120):
+        seen.update(body)
+        return '{"scene_description": "frame"}'
+
+    monkeypatch.setattr(llm, "_post_anthropic_body", spy)
+    assert llm.vision(str(image), "observe") == '{"scene_description": "frame"}'
+    block = seen["messages"][0]["content"][0]
+    assert seen["model"] == "glm-5.3-synthetic"
+    assert block["type"] == "image" and block["source"]["type"] == "base64"
+    assert block["source"]["media_type"] == "image/jpeg"
+
+
+def test_vision_keeps_the_paas_body_for_other_models(fake_llm, monkeypatch, tmp_path):
+    fake_llm["vlm_model"] = "synthetic-paas"
+    image = tmp_path / "synthetic-frame.jpg"
+    image.write_bytes(b"synthetic frame bytes")
+    seen = {}
+
+    def spy(path, body, timeout=120):
+        seen["path"], seen["body"] = path, body
+        return {"choices": [{"message": {"content": "paas"}}]}
+
+    monkeypatch.setattr(llm, "_post", spy)
+    assert llm.vision(str(image), "observe") == "paas"
+    assert seen["path"] == "/chat/completions"
+    assert seen["body"]["model"] == "synthetic-paas"
+    assert isinstance(seen["body"]["messages"][0]["content"], list)
+
+
+def _stub_transport(monkeypatch, payload):
+    calls = []
+
+    def once(adapter, body, send, **kwargs):
+        calls.append(adapter)
+        return model_budget.ProviderResponse(429, json.dumps(payload).encode())
+
+    monkeypatch.setattr(model_budget, "request_once", once)
+    return calls
+
+
+def test_insufficient_balance_is_terminal_and_not_retried(fake_llm, monkeypatch):
+    calls = _stub_transport(monkeypatch, {"error": {"code": "1113",
+                                                    "message": "余额不足或无可用资源包,请充值。"}})
+    with pytest.raises(RuntimeError, match="HTTP 429"):
+        llm.chat(BODY["messages"], model="synthetic-paas")
+    assert len(calls) == 1
+
+
+def test_other_429_responses_still_retry_with_backoff(fake_llm, monkeypatch):
+    calls = _stub_transport(monkeypatch, {"error": {"code": "1305", "message": "overloaded"}})
+    with pytest.raises(RuntimeError, match="HTTP 429"):
+        llm.chat(BODY["messages"], model="synthetic-paas")
+    assert len(calls) == 4
+
