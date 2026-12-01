@@ -120,6 +120,18 @@ python scripts/check_release_inputs.py <候选目录>/production-manifest.json
 它比对 git 跟踪的生产文件（`reno/`、`app/`、`deploy/`、`worker/`、`pyproject.toml`、
 `requirements.txt`）与清单，多一个（`stale`）或少一个（`missing`）都返回 1。
 
+清单过关后，用仓库里的三个冒烟脚本在同一台机器上验候选（都要求显式传入候选目录，
+都在系统临时目录里自建隔离库、结束即清理，不碰 `data/` 与 `media/`）：
+
+```bash
+python scripts/smoke_candidate.py <候选目录>        # 首次启动、全部 dist 资源、token 门禁、SQLite 完整性
+python scripts/smoke_ask_relevance.py <候选目录>    # 检索问答的 normal/weak 判定与引用保留
+python scripts/smoke_import_worker.py <候选目录>    # 导入 worker：202、去重、409、显式重试、外键、租约
+```
+
+三个都必须是退出码 0；脚本会把 JSON 回执写进候选目录（`smoke*.json`），失败时先读回执再重跑。
+候选目录本身不入库（体积大且含归档），只把脚本放在 `scripts/` 里，任何候选都能复验。
+
 ## 4. 运维
 
 ```bash
