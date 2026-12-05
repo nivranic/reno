@@ -1,0 +1,194 @@
+{
+  "id": "writes.create-source",
+  "description": "创建来源记录。信封只允许四键，operation_id 必填 UUID；重放必须四个字段完全相同。",
+  "method": "POST",
+  "path": "/api/projects/<project_id>/sources",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "operation_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "primary_epoch": "<epoch>",
+      "changes": {
+        "title": "合同样例新来源",
+        "source_type": "site_photo"
+      }
+    }
+  },
+  "variants": [
+    {
+      "name": "same-envelope-replay",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "primary_epoch": "<epoch>",
+          "changes": {
+            "title": "合同样例新来源",
+            "source_type": "site_photo"
+          }
+        }
+      },
+      "expected": {
+        "same_as": "main"
+      }
+    },
+    {
+      "name": "same-operation-different-changes",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "primary_epoch": "<epoch>",
+          "changes": {
+            "title": "合同样例被改写",
+            "source_type": "site_photo"
+          }
+        }
+      },
+      "expected": {
+        "status": 409,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "操作编号已用于不同请求",
+          "code": "IDEMPOTENCY_KEY_REUSED",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "missing-operation-id",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "primary_epoch": "<epoch>",
+          "changes": {
+            "title": "缺少操作编号",
+            "source_type": "site_photo"
+          }
+        }
+      },
+      "expected": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "operation_id 必须是 UUID",
+          "code": "INVALID_REQUEST",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "wrong-primary-epoch",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "primary_epoch": 999,
+          "changes": {
+            "title": "旧任期写入",
+            "source_type": "site_photo"
+          }
+        }
+      },
+      "expected": {
+        "status": 409,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "主实例任期已变化，请重新读取能力",
+          "code": "PRIMARY_CHANGED",
+          "primary_epoch": 1,
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "read-only-replica",
+      "replace_identity": true,
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "abababab-abab-4bab-8bab-abababababab",
+          "primary_epoch": "<epoch>",
+          "changes": {
+            "title": "只读副本写入",
+            "source_type": "site_photo"
+          }
+        }
+      },
+      "expected": {
+        "status": 403,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "本节点是只读副本",
+          "code": "READ_ONLY_REPLICA",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "source": {
+        "source_id": "<uuid>",
+        "project_id": "<project_id>",
+        "source_type": "site_photo",
+        "title": "合同样例新来源",
+        "publisher": "",
+        "document_no": "",
+        "edition": "",
+        "published_on": "",
+        "valid_from": "",
+        "valid_to": "",
+        "source_url": "",
+        "locator": "",
+        "excerpt": "",
+        "verification_state": "unverified",
+        "validity": "unknown",
+        "checked_at": null,
+        "check_note": "",
+        "revision": 1,
+        "created_at": "<timestamp>",
+        "updated_at": "<timestamp>",
+        "scope": {},
+        "target_fingerprint": "<fingerprint>",
+        "attachments": []
+      },
+      "operation_id": "<uuid>",
+      "personal_read_version": "<personal_read_version>"
+    }
+  }
+}

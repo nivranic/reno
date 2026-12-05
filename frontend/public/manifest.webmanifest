@@ -1,0 +1,56 @@
+{
+  "name": "reno 装修知识工作台",
+  "short_name": "reno",
+  "description": "把装修视频整理成可核对的知识、决定与现场检查记录。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f5",
+  "theme_color": "#4f46e5",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "现场核对",
+      "short_name": "核对",
+      "description": "打开现场清单",
+      "url": "/checks"
+    },
+    {
+      "name": "采集视频",
+      "short_name": "采集",
+      "description": "打开采集助手",
+      "url": "/collect"
+    }
+  ],
+  "share_target": {
+    "action": "/collect",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}

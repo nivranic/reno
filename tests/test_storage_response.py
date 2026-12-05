@@ -118,6 +118,52 @@ def test_media_requires_guard_before_open(media):
     assert caught.value.code == "STORAGE_GUARD_REQUIRED"
 
 
+def test_conditional_validators_and_if_range(media):
+    profile, path = media
+    with lifecycle.shared(profile):
+        response = media_response(path, "bytes=0-3", profile=profile, etag="abc123", if_range='"stale"')
+    assert response.status_code == 200
+    assert len(asyncio.run(consume(response))) == 10
+    assert response.headers["etag"] == '"abc123"'
+    assert response.headers["last-modified"]
+    last_modified = response.headers["last-modified"]
+
+    with lifecycle.shared(profile):
+        response = media_response(path, "bytes=0-3", profile=profile, etag="abc123", if_range='"abc123"')
+    assert response.status_code == 206
+    assert asyncio.run(consume(response)) == b"0123"
+
+    with lifecycle.shared(profile):
+        response = media_response(path, "bytes=0-3", profile=profile, etag="abc123", if_range=last_modified)
+    assert response.status_code == 206
+
+    with lifecycle.shared(profile):
+        response = media_response(path, None, profile=profile, etag="abc123", if_none_match='W/"abc123"')
+    assert response.status_code == 304
+    assert asyncio.run(consume(response)) == b""
+
+
+def test_head_reports_the_get_representation_without_a_body(media):
+    profile, path = media
+    with lifecycle.shared(profile):
+        response = media_response(path, None, profile=profile, etag="abc123", head=True)
+    assert response.status_code == 200
+    assert response.headers["content-length"] == "10"
+    assert response.headers["etag"] == '"abc123"'
+    assert asyncio.run(consume(response)) == b""
+
+    with lifecycle.shared(profile):
+        response = media_response(path, "bytes=2-5", profile=profile, etag="abc123", head=True)
+    assert response.status_code == 206
+    assert response.headers["content-length"] == "4"
+    assert response.headers["content-range"] == "bytes 2-5/10"
+    assert asyncio.run(consume(response)) == b""
+
+    # The HEAD branches close the opened file; Windows would refuse this unlink
+    # while a handle were still open.
+    path.unlink()
+
+
 def test_open_response_prevents_deletion_or_survives_unlink(media):
     profile, path = media
     with lifecycle.shared(profile):

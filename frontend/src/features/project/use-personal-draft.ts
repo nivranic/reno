@@ -18,7 +18,10 @@ function requireScope(scope: string, key: string) {
 /** Only client-entered drafts and original requests live here. This is neither
  * an authorization cache nor a replacement for Query's server records. Values,
  * including File objects, stay in this QueryClient's memory and never serialize
- * into localStorage, exports, or a different owner's request. */
+ * into localStorage, exports, or a different owner's request. The attachment
+ * uploader separately keeps pending file bytes in a scope-keyed IndexedDB
+ * outbox (`lib/pending-attachment-store.ts`); this registry only keeps the
+ * in-page handle. */
 export function rememberPersonalRequest<T>(client: QueryClient, scope: string, key: string, envelope: T) {
   requireScope(scope, key);
   const registry = registryFor(client); registry.requests.set(identity(scope, key), envelope); publish(registry);

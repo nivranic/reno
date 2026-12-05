@@ -20,6 +20,7 @@ import { DECISION_STATES, describeDecision } from "./decision-dialog";
 import { PersonalReadBanner } from "@/features/project/personal-read-banner";
 import { isPersonalAbort, usePersonalTransfer } from "@/features/project/use-personal-transfer";
 import { videoEvidencePath } from "@/lib/time";
+import { shareLink } from "@/lib/share";
 
 const BINDING = { active: "依据有效", stale: "内容已变化", missing: "原来源已缺失", legacy_unbound: "历史引用待重新绑定" };
 function SavedEvidenceLink({ evidence }: { evidence: DecisionCard["evidence_refs"][number] }) {
@@ -74,7 +75,12 @@ function DecisionEditor({ card, onReload }: { card: DecisionCard; onReload: () =
   const change = <K extends keyof DecisionChanges>(key: K, value: DecisionChanges[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const write = (state = draft.state) => save.submit({ title: draft.title, space: draft.space ?? "", stage: draft.stage ?? "", question: draft.question, context_snapshot: draft.context_snapshot, alternatives: draft.alternatives, selected_option_id: draft.selected_option_id, decision_text: draft.decision_text, decision_reason: draft.decision_reason, open_questions: draft.open_questions, content_snapshot: draft.content_snapshot, state }, access.capabilities.data!.primary_epoch, baseRevision);
   const exportOne = async () => { setExporting(true); try { await transfer(async (signal) => { const text = await exportDecision(card.card_id, access.read, signal); signal.throwIfAborted(); downloadMarkdown(text, `装修决定-${card.card_id}.md`); }); } catch (error) { if (!isPersonalAbort(error)) toast.error(error instanceof Error ? error.message : "导出失败"); } finally { setExporting(false); } };
-  return <div className="mx-auto w-full max-w-[900px] px-4 py-5 md:px-6"><Link to={returnTo} className="mb-3 inline-block text-[13px] text-acc">← 个人决定</Link><PageHeader title={card.title} desc={`版本 ${card.revision} · ${DECISION_STATES[card.state]} · 记录于 ${card.created_at}`} actions={<Button size="sm" variant="outline" disabled={exporting} onClick={() => void exportOne()}>导出 Markdown</Button>} />
+  const share = async () => {
+    const outcome = await shareLink({ title: card.title, text: `reno 装修决定：${card.title}`, url: window.location.href });
+    if (outcome === "copied") toast.success("链接已复制；对方需能访问同一 reno 服务。");
+    else if (outcome === "unavailable") toast.error("当前浏览器无法分享或复制，请手动复制地址栏。");
+  };
+  return <div className="mx-auto w-full max-w-[900px] px-4 py-5 md:px-6"><Link to={returnTo} className="mb-3 inline-block text-[13px] text-acc">← 个人决定</Link><PageHeader title={card.title} desc={`版本 ${card.revision} · ${DECISION_STATES[card.state]} · 记录于 ${card.created_at}`} actions={<><Button size="sm" variant="outline" disabled={exporting} onClick={() => void exportOne()}>导出 Markdown</Button><Button size="sm" variant="ghost" disabled={!access.readable} onClick={() => void share()}>分享链接</Button></>} />
     {card.needs_recheck && <p role="status" className="mb-4 rounded-ctl border border-st-wait-line bg-st-wait-bg p-3 text-[13px] text-st-wait">依据发生变化或缺失。当前仍显示保存时的内容，个人状态未自动改变；请复看后明确更新。</p>}
     {!access.writable && <p className="mb-3 text-[13px] text-st-wait">{access.reason}</p>}
     <form className="space-y-4 rounded-panel border border-line bg-surface p-4" onSubmit={(event) => { event.preventDefault(); write(); }}>
@@ -121,7 +127,12 @@ function DecisionReader({ card, access }: { card: DecisionCard; access: ReturnTy
   const [historyOpen, setHistoryOpen] = useState(false); const [exporting, setExporting] = useState(false);
   const history = useQuery({ ...decisionRevisionsQuery(card.card_id, access.read), enabled: access.readable && historyOpen });
   const exportOne = async () => { setExporting(true); try { await transfer(async (signal) => { const text = await exportDecision(card.card_id, access.read, signal); signal.throwIfAborted(); downloadMarkdown(text, `装修决定-${card.card_id}.md`); }); } catch (error) { if (!isPersonalAbort(error)) toast.error(error instanceof Error ? error.message : "导出失败"); } finally { setExporting(false); } };
-  return <div className="mx-auto w-full max-w-[900px] px-4 py-5 md:px-6"><Link to={returnTo} className="mb-3 inline-block text-[13px] text-acc">← 个人决定</Link><PageHeader title={card.title} desc={`版本 ${card.revision} · ${DECISION_STATES[card.state]} · 记录于 ${card.created_at}`} actions={<Button size="sm" variant="outline" disabled={!access.readable || exporting} onClick={() => void exportOne()}>导出 Markdown</Button>} />
+  const share = async () => {
+    const outcome = await shareLink({ title: card.title, text: `reno 装修决定：${card.title}`, url: window.location.href });
+    if (outcome === "copied") toast.success("链接已复制；对方需能访问同一 reno 服务。");
+    else if (outcome === "unavailable") toast.error("当前浏览器无法分享或复制，请手动复制地址栏。");
+  };
+  return <div className="mx-auto w-full max-w-[900px] px-4 py-5 md:px-6"><Link to={returnTo} className="mb-3 inline-block text-[13px] text-acc">← 个人决定</Link><PageHeader title={card.title} desc={`版本 ${card.revision} · ${DECISION_STATES[card.state]} · 记录于 ${card.created_at}`} actions={<><Button size="sm" variant="outline" disabled={!access.readable || exporting} onClick={() => void exportOne()}>导出 Markdown</Button><Button size="sm" variant="ghost" disabled={!access.readable} onClick={() => void share()}>分享链接</Button></>} />
     <PersonalReadBanner capabilities={access.capabilities.data} writable={false} reason={access.reason} />
     {card.needs_recheck && <p role="status" className="mb-4 rounded-ctl border border-st-wait-line bg-st-wait-bg p-3 text-[13px] text-st-wait">依据发生变化或缺失。当前仍显示保存时的内容，个人状态未自动改变。</p>}
     <section className="space-y-3 rounded-panel border border-line bg-surface p-4 text-[13px]"><p>标签：{card.space || "未标记空间"} · {card.stage || "未标记阶段"}</p><p className="whitespace-pre-wrap">我的决定：{card.decision_text || card.question || "尚未决定"}</p><p className="whitespace-pre-wrap">理由与备注：{card.decision_reason || "未填写"}</p>{card.alternatives.length > 0 && <ul className="space-y-1">{card.alternatives.map((option) => <li key={option.option_id}>{option.label}{option.option_id === card.selected_option_id ? "（已选择）" : ""}{option.description ? `：${option.description}` : ""}</li>)}</ul>}{card.open_questions.length > 0 && <p>待确认：{card.open_questions.join("；")}</p>}<p className="text-muted">保存时的条件：{conditionsText(card.context_snapshot)}</p></section>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'">
+<title>绑定 Remote Mac</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="card">
+  <header>
+    <p class="eyebrow">REMOTE MAC</p>
+    <h1>绑定这台 Mac</h1>
+    <p class="lead">二维码只在这个本机服务页生成。绑定完成后，DSH 页面不会再拿到 TOTP 密钥或访问密钥。</p>
+  </header>
+
+  <section class="qr-wrap">
+    <div id="qr" class="qr" aria-label="Google Authenticator 绑定二维码"></div>
+    <div class="qr-side">
+      <h2>扫码绑定</h2>
+      <p>打开 Google Authenticator，点右下角「+」→「扫描二维码」。</p>
+      <p class="muted">扫不出来时展开手动密钥：</p>
+      <details>
+        <summary>手动输入密钥</summary>
+        <code id="manual-secret" class="secret"></code>
+        <button type="button" id="copy-secret" class="link">复制密钥</button>
+      </details>
+      <p class="muted small">这个二维码只在本机生成，不请求外部二维码服务，也不写到磁盘。</p>
+    </div>
+  </section>
+
+  <section class="stack">
+    <div class="row">
+      <div>
+        <h2>Passkey（推荐）</h2>
+        <p class="muted small">用 Windows Hello 或 Mac Touch ID 注册；注册后仍需 TOTP 完成首次绑定。</p>
+      </div>
+      <button type="button" id="register-passkey" class="secondary">注册 Passkey</button>
+    </div>
+    <div class="row">
+      <div>
+        <h2>完成绑定</h2>
+        <p class="muted small">输入 Authenticator 当前的 6 位验证码。</p>
+      </div>
+      <div class="inline-form">
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" aria-label="Google Authenticator 验证码">
+        <button type="button" id="activate">完成绑定</button>
+      </div>
+    </div>
+  </section>
+
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <p class="muted small">这个页面由 Mac 本机服务提供，地址是 localhost。不要把它暴露到局域网或公网。</p>
+</main>
+<script src="/static/qrcode.js"></script>
+<script src="/static/webauthn.js"></script>
+<script src="/static/setup.js"></script>
+</body>
+</html>

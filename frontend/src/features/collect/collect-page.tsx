@@ -4,9 +4,10 @@
  * /api/health — booleans only, secrets are never exposed to the client. */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { BookmarkPlus, Check, Copy, ExternalLink, Info } from "lucide-react";
 import { healthQuery, qk } from "@/lib/queries";
-import { postConfigModel } from "@/lib/api";
+import { getToken, postConfigModel, postImportUrl } from "@/lib/api";
 import { errMessage } from "@/app/query-utils";
 import { PageHeader, ErrorState, RefreshWarning } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
@@ -19,11 +20,24 @@ import { TaskStatusPanel } from "./task-status-panel";
 import { SyncStatusPanel } from "./sync-status-panel";
 import { BudgetPanel } from "./budget-panel";
 
-export function bookmarkletCode(origin: string) {
+/** Read the URL handed over by the Android share sheet (GET share_target).
+ * Chrome may put the link in `url` or only in `text`, so both are checked. */
+export function sharedUrlFrom(params: URLSearchParams): string {
+  const direct = (params.get("url") ?? "").trim();
+  if (/^https?:\/\/\S+$/i.test(direct)) return direct;
+  const text = `${params.get("title") ?? ""} ${params.get("text") ?? ""}`;
+  const match = text.match(/https?:\/\/[^\s"'<>，。；！？、）】]+/i);
+  return match ? match[0].replace(/[),.;!?，。；！？、）】]+$/, "") : "";
+}
+
+export function bookmarkletCode(origin: string, token = "") {
+  // The token is embedded only when one is configured. JSON.stringify is the
+  // escape boundary: a token with quotes/backslashes must not break the script.
+  const auth = token ? `,'X-Reno-Token':${JSON.stringify(token)}` : "";
   return (
     "javascript:(async()=>{const links=[...new Set([...document.querySelectorAll('a[href*=\"/video/\"]')]" +
     ".map(a=>a.href.split('#')[0]))];if(!links.length){alert('reno:本页没有视频链接,请先滚动加载');return;}" +
-    `const r=await fetch('${origin}/api/import-batch',{method:'POST',headers:{'Content-Type':'application/json'},` +
+    `const r=await fetch('${origin}/api/import-batch',{method:'POST',headers:{'Content-Type':'application/json'${auth}},` +
     "body:JSON.stringify({urls:links})});const j=await r.json();" +
     "if(!r.ok){alert('reno:提交失败('+r.status+'),请回到reno核对鉴权与服务状态');return;}" +
     "alert(j.queued!==undefined?'reno:已接收 '+j.queued+' 条链接,尚未确认家庭节点接单':'reno:已提交 '+links.length+' 个链接\\n新增'+j.imported+' 重复'+j.duplicate+' 失败'+j.failed);})()"
@@ -46,8 +60,17 @@ export default function CollectPage() {
       toast.error(`模型切换失败:${errMessage(e)}`, { key: "config-model" }),
   });
   const [platform, setPlatform] = useState<"douyin" | "bilibili">("douyin");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sharedUrl = sharedUrlFrom(searchParams);
+  const sharedImport = useMutation({ mutationFn: (url: string) => postImportUrl(url) });
+  const dismissShared = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ["url", "text", "title"]) next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
   const origin = window.location.origin;
-  const bmCode = bookmarkletCode(origin);
+  const token = getToken();
+  const bmCode = bookmarkletCode(origin, token);
   // React refuses to render javascript: URLs into href (security feature);
   // bookmarklets are the legitimate exception — set the attribute directly
   // so dragging the link to the bookmarks bar keeps working.
@@ -109,6 +132,21 @@ export default function CollectPage() {
         // ~57px bar after fetch shifted every step card below (CLS)
         <Skeleton className="mb-4 h-[57px] w-full rounded-panel" />
       )}
+
+      {sharedUrl ? (
+        <section aria-label="从系统分享收到链接" className="mb-4 rounded-panel border border-acc-line bg-acc-soft p-3 text-[13px]">
+          <p className="font-medium text-ink">从系统分享收到一条链接</p>
+          <p className="mt-1 break-all text-[12.5px] text-ink-2">{sharedUrl}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={sharedImport.isPending} onClick={() => sharedImport.mutate(sharedUrl)}>
+              {sharedImport.isPending ? "正在提交…" : "导入这条链接"}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={sharedImport.isPending} onClick={dismissShared}>忽略</Button>
+            {sharedImport.data ? <span role="status" className="text-st-ok">{sharedImport.data.status === "duplicate" ? "这条链接已在库中。" : "已提交导入；处理进度可在本页查看。"}</span> : null}
+            {sharedImport.error ? <span role="alert" className="text-st-bad">{errMessage(sharedImport.error)}</span> : null}
+          </div>
+        </section>
+      ) : null}
 
       <SyncStatusPanel />
       <BudgetPanel />
@@ -188,6 +226,7 @@ export default function CollectPage() {
             </Button>
           </div>
           <p className="text-[11.5px] text-muted">提示:拖动到书签栏最稳;Safari 可先显示书签栏再拖。</p>
+          {token ? <p className="text-[11.5px] text-st-wait">书签代码内含当前访问令牌，重新配置 auth_token 后需重新拖一次；请勿把这段代码分享给别人。</p> : null}
         </div>
       </StepCard>
 

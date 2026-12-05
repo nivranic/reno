@@ -181,13 +181,13 @@ def create_app(*, start_worker: bool = False) -> FastAPI:
             # only app routes fall through to index.html.
             if full_path.startswith(("api/", "assets/", "static/")):
                 return JSONResponse({"detail": "not found"}, status_code=404)
-            # root-level build files (favicon.svg etc.) when they exist;
-            # index.html must always revalidate or a rebuild ships a stale
-            # shell pointing at old hashed assets (observed in testing)
+            # root-level and nested build files (favicon.svg, icons/ etc.) when
+            # they exist; index.html must always revalidate or a rebuild ships
+            # a stale shell pointing at old hashed assets (observed in testing)
             no_cache = {"Cache-Control": "no-cache"}
             if full_path and ".." not in full_path.split("/"):
                 candidate = (DIST / full_path).resolve()
-                if candidate.is_file() and candidate.parent == DIST.resolve():
+                if candidate.is_file() and DIST.resolve() in candidate.parents:
                     return FileResponse(candidate, headers=no_cache)
             if full_path and "." in full_path.rsplit("/", 1)[-1]:
                 return JSONResponse({"detail": "not found"}, status_code=404)

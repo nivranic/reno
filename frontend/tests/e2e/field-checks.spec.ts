@@ -92,7 +92,38 @@ test("field camera stays visible on touch-capable devices with a fine pointer", 
 test.describe("field photos in a touch browser", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
 
-  test("camera and file selection keep photo state separate from text and require a receipt", async ({ page, request, context }) => {
+  test("same-browser reload restores the pending field photo from IndexedDB", async ({ page, request }, info) => {
+    const { checklist, project, epoch } = await prepare(request, `照片恢复-${Date.now()}`);
+    const sourceResponse = await request.post(`/api/projects/${project.project_id}/sources`, { data: { operation_id: crypto.randomUUID(), primary_epoch: epoch, changes: { source_type: "site_photo", title: `现场恢复照片-${Date.now()}`, excerpt: "现场合成样本照片", scope: {}, verification_state: "unverified", validity: "unknown" } } });
+    expect(sourceResponse.ok()).toBe(true);
+    const { source } = await sourceResponse.json();
+    const frame = await request.get("/api/frame/BVQA00000001/1000");
+    expect(frame.ok()).toBe(true);
+    const file = { name: "恢复样本.jpg", mimeType: "image/jpeg", buffer: await frame.body() };
+    const draftText = "重载前未提交的现场文字";
+
+    await page.goto(`/checks/${checklist.instance_id}`);
+    const card = page.getByTestId("check-item").first();
+    await card.getByText("填写核对、整改或复检记录", { exact: true }).click();
+    await card.getByLabel("记录说明").fill(draftText);
+    await card.getByText(/照片与附件/).click();
+    await card.getByLabel("附件来源记录").selectOption(source.source_id);
+    await card.getByLabel("拍摄现场照片", { exact: true }).setInputFiles(file);
+    await expect(card.getByText(/待上传：恢复样本\.jpg/)).toBeVisible();
+    await expect(card.getByText(/文件已暂存在本机/)).toBeVisible();
+    if (info.project.name !== "webkit") await expect(card.getByText("文件已暂存在本机，关闭或强杀页面后仍可恢复。", { exact: true })).toBeVisible();
+
+    await page.reload();
+    await card.getByText("填写核对、整改或复检记录", { exact: true }).click();
+    await expect(card.getByLabel("记录说明")).toHaveValue(draftText);
+    await card.getByText(/照片与附件/).click();
+    await expect(card.getByText("已从本机恢复待上传文件；上传成功或清除后自动删除。", { exact: true })).toBeVisible();
+    await expect(card.getByText(/待上传：恢复样本\.jpg/)).toBeVisible();
+    await expect(card.getByAltText("待上传照片预览")).toBeVisible();
+  });
+
+  test("camera and file selection keep photo state separate from text and require a receipt", async ({ page, request }, info) => {
+    test.skip(info.project.name === "webkit", "WebKit multipart bodies cannot be truncated with the Chromium-specific test helper; not an app failure");
     const { checklist, project, epoch } = await prepare(request, `照片草稿-${Date.now()}`);
     const sourceResponse = await request.post(`/api/projects/${project.project_id}/sources`, { data: { operation_id: crypto.randomUUID(), primary_epoch: epoch, changes: { source_type: "site_photo", title: `现场照片-${Date.now()}`, excerpt: "现场合成样本照片", scope: {}, verification_state: "unverified", validity: "unknown" } } });
     expect(sourceResponse.ok()).toBe(true);
@@ -117,13 +148,16 @@ test.describe("field photos in a touch browser", () => {
     await expect(card.getByText(/待上传：现场样本\.jpg/)).toBeVisible();
     await camera.dispatchEvent("change"); // The chooser can return without a new file.
     await expect(card.getByAltText("待上传照片预览")).toBeVisible();
+    await expect(card.getByText(/文件已暂存在本机/)).toBeVisible();
+    if (info.project.name !== "webkit") await expect(card.getByText("文件已暂存在本机，关闭或强杀页面后仍可恢复。", { exact: true })).toBeVisible();
 
     await page.reload();
     await card.getByText("填写核对、整改或复检记录", { exact: true }).click();
     await expect(card.getByLabel("记录说明")).toHaveValue(draftText);
     await card.getByText(/照片与附件/).click();
-    await expect(card.getByText(/请重新选择；文字草稿已恢复/)).toBeVisible();
-    await card.getByLabel("选择附件").setInputFiles(file);
+    await expect(card.getByText("已从本机恢复待上传文件；上传成功或清除后自动删除。", { exact: true })).toBeVisible();
+    await expect(card.getByText(/待上传：现场样本\.jpg/)).toBeVisible();
+    await expect(card.getByAltText("待上传照片预览")).toBeVisible();
     const sourcePath = `/api/sources/${source.source_id}`;
     const attachmentPath = `${sourcePath}/attachments`;
     const uploadButton = card.getByRole("button", { name: "上传所选文件" });
@@ -176,11 +210,10 @@ test.describe("field photos in a touch browser", () => {
     await expect(readyNotice).toBeVisible();
     expect(await readyAttachments()).toEqual([expect.objectContaining({ attachment_id: attachment.attachment_id })]);
 
-    await context.setOffline(true);
+    await page.route((url) => url.pathname.endsWith("/checks"), (route) => route.abort("failed"), { times: 1 });
     await card.getByRole("button", { name: "保存本次记录" }).click();
     await expect(card.getByText(/尚未收到保存回执/)).toBeVisible();
     await expect(card.getByLabel("记录说明")).toHaveValue(draftText);
-    await context.setOffline(false);
     await page.reload();
     await expect(card.getByText(/尚未收到保存回执/)).toBeVisible();
     await card.getByRole("button", { name: "查询提交结果" }).click();
@@ -194,6 +227,47 @@ test.describe("field photos in a touch browser", () => {
     expect(value.check.note).toBe(draftText);
     expect(value.checklist.state).toBe("active");
     await expect(card.getByText("已收到保存回执，历史与当前结果已更新。", { exact: true })).toBeVisible();
+  });
+
+  test("capture entry retries the photo upload automatically after the browser reconnects", async ({ page, request }, info) => {
+    test.skip(info.project.name === "webkit", "Playwright WebKit returns NotReadableError for a File picked while the context is offline; the pending-photo reconnect path is Chromium-verified only");
+    const { checklist, project, epoch } = await prepare(request, `采集入口重连-${Date.now()}`);
+    const sourceResponse = await request.post(`/api/projects/${project.project_id}/sources`, { data: {
+      operation_id: crypto.randomUUID(), primary_epoch: epoch, changes: {
+        source_type: "site_photo", title: `重连照片-${Date.now()}`, excerpt: "现场合成样本照片", scope: {}, verification_state: "unverified", validity: "unknown",
+      },
+    } });
+    expect(sourceResponse.ok()).toBe(true);
+    const { source } = await sourceResponse.json();
+    const frame = await request.get("/api/frame/BVQA00000001/1000");
+    expect(frame.ok()).toBe(true);
+    const photo = { name: "重连样本.jpg", mimeType: "image/jpeg", buffer: await frame.body() };
+
+    await page.goto(`/checks/${checklist.instance_id}?capture=1`);
+    const card = page.getByTestId("check-item").first();
+    const sourceSelect = card.getByLabel("附件来源记录");
+    await expect(sourceSelect).toBeVisible({ timeout: 10_000 });
+    await sourceSelect.selectOption(source.source_id);
+
+    const attachmentPath = `/api/sources/${source.source_id}/attachments`;
+    const operationIds: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === attachmentPath && request.method() === "POST") {
+        operationIds.push(request.headers()["x-operation-id"]);
+      }
+    });
+    await page.context().setOffline(true);
+    const retryResponse = page.waitForResponse((res) =>
+      new URL(res.url()).pathname === attachmentPath
+      && res.request().method() === "POST" && res.status() === 201);
+    await card.getByLabel("拍摄现场照片", { exact: true }).setInputFiles(photo);
+    await expect(card.getByText(/尚未收到保存回执/)).toBeVisible({ timeout: 15_000 });
+
+    await page.context().setOffline(false);
+    expect((await retryResponse).status()).toBe(201);
+    await expect(card.getByText("附件已就绪，可用于保存记录。", { exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(operationIds).toHaveLength(2);
+    expect(new Set(operationIds).size).toBe(1);
   });
 
   test("a new browser context recovers field text and asks to reselect the unuploaded photo", async ({ browser, context, page, request }) => {
@@ -243,7 +317,7 @@ test.describe("field photos in a touch browser", () => {
       await expect(restoredCard.getByLabel("实际观察时间")).toHaveValue("2026-09-30T09:30");
       await restoredCard.getByText(/照片与附件/).click();
       await expect(restoredCard.getByLabel("附件来源记录")).toHaveValue(source.source_id);
-      await expect(restoredCard.getByText(/待上传文件“待重选现场照片\.jpg”已不在浏览器内，请重新选择/)).toBeVisible();
+      await expect(restoredCard.getByText(/待上传文件“待重选现场照片\.jpg”已不在本机暂存中，请重新选择/)).toBeVisible();
       await expect(restoredCard.getByAltText("待上传照片预览")).toHaveCount(0);
       await expect(restoredCard.getByLabel("选择附件")).toHaveValue("");
       await expect(restoredCard.getByRole("button", { name: "上传所选文件" })).toBeDisabled();

@@ -114,6 +114,16 @@ def test_auto_serves_the_spa_when_the_dist_is_complete(tmp_path, monkeypatch):
     assert "htmx.org" not in body
 
 
+def test_react_serves_nested_static_files_from_the_dist(tmp_path, monkeypatch):
+    main = _app_with_dist(tmp_path, monkeypatch, web_ui="react",
+                          files=["index.html", "assets/index-x.js", "icons/icon-192.png"])
+    with TestClient(main.create_app(start_worker=False)) as client:
+        response = client.get("/icons/icon-192.png")
+    assert response.status_code == 200
+    assert response.content == b"//js"
+    assert response.headers["content-type"] == "image/png"
+
+
 def test_react_with_an_incomplete_dist_fails_loudly(tmp_path, monkeypatch):
     main = _app_with_dist(tmp_path, monkeypatch, web_ui="react", files=["index.html"])
     with pytest.raises(RuntimeError, match="前端构建不完整"):

@@ -79,3 +79,25 @@ it("locks a previously opened entry to the original pending request and ignores 
     expect(screen.getByLabelText("资料标题")).toBeEnabled();
   } finally { release(); }
 });
+
+it("prefills a site-photo source so the field flow needs no typing", async () => {
+  const writes: MutationEnvelope<SourceChanges>[] = [];
+  server.use(http.post(`/api/projects/${projectFixture.project_id}/sources`, async ({ request }) => {
+    const body = await request.json() as MutationEnvelope<SourceChanges>;
+    writes.push(body);
+    return HttpResponse.json({
+      source: { ...sourceFixture, ...body.changes, source_id: "new-site-photo", revision: 1, attachments: [], target_fingerprint: "fp" },
+      operation_id: body.operation_id,
+    });
+  }));
+  const saved = vi.fn();
+  const user = userEvent.setup();
+  renderWithApp(<SourceEditorButton label="新建现场照片来源" preset={{ source_type: "site_photo", title: "现场照片 2026-12-01" }} onSaved={saved} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "新建现场照片来源" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "新建现场照片来源" }));
+  expect(screen.getByLabelText("资料类型")).toHaveValue("site_photo");
+  expect(screen.getByLabelText("资料标题")).toHaveValue("现场照片 2026-12-01");
+  await user.click(screen.getByRole("button", { name: "保存来源记录" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(writes[0].changes.source_type).toBe("site_photo");
+});

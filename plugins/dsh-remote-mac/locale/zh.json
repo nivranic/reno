@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "远程Mac",
+    "description": "在左侧边栏显示 Mac 是否可达，一键启动本机 reno 和 SSH 隧道；访问密钥由 Mac 服务保管，TOTP 和 Passkey 都在服务端校验；在已标记的家庭 Wi-Fi 上可用本机设备密钥免密解锁。"
+  }
+}

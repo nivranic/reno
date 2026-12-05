@@ -1,0 +1,114 @@
+{
+  "id": "receipts.operation",
+  "description": "写操作回执。404 只表示尚查不到，不等于写入失败；客户端应保留原 operation_id 重发或延迟再查。",
+  "method": "GET",
+  "path": "/api/operations/<source_operation_id>",
+  "request": {
+    "headers": {}
+  },
+  "variants": [
+    {
+      "name": "unknown-operation",
+      "request": {
+        "path": "/api/operations/00000000-0000-4000-8000-000000000000",
+        "headers": {}
+      },
+      "expected": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "尚未查到已提交回执；请保留原操作编号",
+          "code": "NOT_FOUND",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "malformed-operation",
+      "request": {
+        "path": "/api/operations/not-a-uuid",
+        "headers": {}
+      },
+      "expected": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "operation_id 必须是 UUID",
+          "code": "INVALID_REQUEST",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "primary-unavailable",
+      "remove_identity": true,
+      "request": {
+        "headers": {}
+      },
+      "expected": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "个人数据主实例不可用",
+          "code": "PERSONAL_PRIMARY_UNAVAILABLE",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "operation_id": "<source_operation_id>",
+      "scope": "project:<project_id>:sources:create",
+      "response_status": 201,
+      "response": {
+        "operation_id": "<source_operation_id>",
+        "source": {
+          "attachments": [],
+          "check_note": "",
+          "checked_at": null,
+          "created_at": "<timestamp>",
+          "document_no": "",
+          "edition": "",
+          "excerpt": "",
+          "locator": "",
+          "project_id": "<project_id>",
+          "published_on": "",
+          "publisher": "",
+          "revision": 1,
+          "scope": {},
+          "source_id": "<source_id>",
+          "source_type": "site_photo",
+          "source_url": "",
+          "target_fingerprint": "<fingerprint>",
+          "title": "合同样例来源",
+          "updated_at": "<timestamp>",
+          "valid_from": "",
+          "valid_to": "",
+          "validity": "unknown",
+          "verification_state": "unverified"
+        }
+      },
+      "created_at": "<timestamp>",
+      "personal_read_version": "<personal_read_version>"
+    }
+  }
+}

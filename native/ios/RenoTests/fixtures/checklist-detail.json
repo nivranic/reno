@@ -1,0 +1,62 @@
+{
+  "checklist": {
+    "instance_id": "22222222-2222-4222-8222-222222222222",
+    "project_id": "11111111-1111-4111-8111-111111111111",
+    "title": "合同样例清单",
+    "space": "卫生间",
+    "stage": "泥瓦",
+    "basis_kb_revision": 0,
+    "lifecycle_state": "active",
+    "revision": 1,
+    "created_at": "2026-12-01T10:00:00Z",
+    "updated_at": "2026-12-01T10:00:00Z",
+    "archived_at": null,
+    "items": [
+      {
+        "item_id": "33333333-3333-4333-8333-333333333333",
+        "title": "现场拍照记录",
+        "method_text": "目视并拍照记录",
+        "criteria_state": "needs_verification",
+        "position": 0,
+        "revision": 1,
+        "refs": [
+          {
+            "target_kind": "source",
+            "target_id": "77777777-7777-4777-8777-777777777777",
+            "binding_status": "active"
+          }
+        ],
+        "current_result": "unable_to_verify",
+        "current_check": {
+          "check_id": "44444444-4444-4444-8444-444444444444",
+          "item_id": "33333333-3333-4333-8333-333333333333",
+          "item_revision": 1,
+          "criteria_snapshot_hash": "hash",
+          "operation_id": "88888888-8888-4888-8888-888888888888",
+          "commit_seq": 1,
+          "record_kind": "inspection",
+          "result": "unable_to_verify",
+          "note": "合同样例观察",
+          "checked_at": "2026-12-01T10:00:00Z",
+          "created_at": "2026-12-01T10:00:00Z",
+          "supersedes_check_id": null,
+          "measurements": [],
+          "attachment_refs": [],
+          "voided": false,
+          "current_version": true,
+          "attachment_issues": []
+        },
+        "criteria_snapshot_hash": "hash",
+        "pass_eligibility": {
+          "allowed": false,
+          "reasons": ["需要明确判据和检查方法"],
+          "label": "待核实"
+        },
+        "needs_recheck": false
+      }
+    ],
+    "state": "active",
+    "progress": { "total": 1, "complete": 0 }
+  },
+  "personal_read_version": null
+}

@@ -65,10 +65,12 @@ def test_zero_budget_returns_frame_but_does_not_keep_it_or_change_knowledge(cach
 
 
 def test_response_already_owns_bytes_when_cache_is_evicted(cache_api):
+    from starlette.requests import Request
+
     from app import api
 
     client, con, before, calls = cache_api
-    response = api.frame_at("cache_api", 123)
+    response = api.frame_at("cache_api", 123, Request({"type": "http", "method": "GET", "path": "/", "headers": []}))
     assert response.body == jpeg()
     assert client.get("/api/frame/cache_api/123").content == jpeg()
     assert calls == [123]
@@ -100,6 +102,34 @@ def test_failed_extraction_is_retryable(cache_api, monkeypatch):
     monkeypatch.setattr(api, "extract_frame", original)
     assert client.get("/api/frame/cache_api/0").content == jpeg()
     assert calls == [0]
+
+
+def test_frame_etag_and_conditional_returns_304_without_extraction(cache_api, monkeypatch):
+    client, _, _, calls = cache_api
+    monkeypatch.setenv("RENO_FRAME_CACHE_MAX_BYTES", "0")
+    first = client.get("/api/frame/cache_api/321")
+    assert first.status_code == 200
+    etag = first.headers["etag"]
+    assert first.headers["cache-control"] == "private, max-age=86400"
+    assert calls == [321]
+
+    second = client.get("/api/frame/cache_api/321", headers={"If-None-Match": etag})
+    assert second.status_code == 304
+    assert second.content == b""
+    assert second.headers["etag"] == etag
+    assert calls == [321]
+
+    fresh = client.get("/api/frame/cache_api/321", headers={"If-None-Match": '"other"'})
+    assert fresh.status_code == 200
+    assert calls == [321, 321]
+
+
+def test_frame_url_identity_is_included_in_the_etag(cache_api):
+    client, _, _, calls = cache_api
+    first = client.get("/api/frame/cache_api/0")
+    other_ms = client.get("/api/frame/cache_api/400")
+    assert first.headers["etag"] != other_ms.headers["etag"]
+    assert calls == [0, 400]
 
 
 def test_cli_preview_does_not_initialize_cache_or_database(tmp_path, monkeypatch, capsys):

@@ -1,4 +1,4 @@
-import { useState, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { appendCheck, checklistQuery, patchCheckItem, sourcesQuery, personalKeys, type CheckItem, type CheckItemInput, type CheckResult, type Checklist, type PersonalRead, type SourceRecord } from "@/lib/personal-api";
 import { MutationNotice, useReceiptMutation } from "@/features/project/use-receipt-mutation";
@@ -15,7 +15,7 @@ import { useFieldDraft } from "./use-field-draft";
 import { usePersonalProject } from "@/features/project/use-personal-project";
 
 export const CHECK_RESULT_LABELS: Record<CheckResult, string> = { unchecked: "未核对", pass: "符合本项", fail: "不符合本项", unable_to_verify: "待核实", not_applicable: "不适用" };
-type CheckItemCardProps = { item: CheckItem; checklist: Checklist; libraryId: string; epoch: number; writable: boolean; uploadable: boolean; read?: PersonalRead };
+type CheckItemCardProps = { item: CheckItem; checklist: Checklist; libraryId: string; epoch: number; writable: boolean; uploadable: boolean; read?: PersonalRead; captureEntry?: boolean };
 export function CheckItemCard(props: CheckItemCardProps) {
   const access = usePersonalProject();
   if (!props.writable || !access.fieldWritable || (props.read && (props.read.mode !== "local" || props.read.scope !== access.scope))) return <ReadOnlyCheckItem item={props.item} />;
@@ -35,13 +35,18 @@ function WritableCheckItemCard({ recoverId, ...props }: CheckItemCardProps & { r
   if (!record.ready) return <article data-testid="check-item" className="space-y-2 rounded-panel border border-line bg-surface p-4" aria-busy="true"><h2 className="text-[15px] font-semibold">{item.title}</h2><p className="text-xs text-muted">正在检查现场草稿…</p></article>;
   return <LoadedCheckItemCard {...props} record={record} sources={sources.data?.sources ?? []} />;
 }
-function LoadedCheckItemCard({ item, checklist, epoch, writable, uploadable, read, onRecover, record, sources }: CheckItemCardProps & {
+function LoadedCheckItemCard({ item, checklist, epoch, writable, uploadable, read, captureEntry, onRecover, record, sources }: CheckItemCardProps & {
   onRecover: (id: string) => void; record: ReturnType<typeof useFieldDraft>; sources: SourceRecord[];
 }) {
   const access = usePersonalProject();
   const qc = useQueryClient(); const [editOpen, setEditOpen] = useState(false);
   const { draft, patch } = record; const [needsReselect, setNeedsReselect] = useState(!!draft.filePending);
-  const [formOpen, setFormOpen] = useState(!!draft.pendingRequest || !!record.recovered);
+  const [formOpen, setFormOpen] = useState(!!draft.pendingRequest || !!record.recovered || !!captureEntry);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(!!captureEntry);
+  const articleRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (captureEntry) articleRef.current?.scrollIntoView?.({ block: "center" });
+  }, [captureEntry]);
   const save = useReceiptMutation((body: Parameters<typeof appendCheck>[1], signal) => appendCheck(item.item_id, body, signal), (result) => {
     qc.setQueryData(checklistQuery(checklist.instance_id, read).queryKey, { checklist: result.checklist }); void qc.invalidateQueries({ queryKey: personalKeys.checklists(checklist.project_id) }); record.clear(); setNeedsReselect(false);
   }, { initialRequest: draft.pendingRequest, onRequest: record.keepRequest, onRejected: record.rejectRequest, enabled: access.fieldWritable && writable && checklist.lifecycle_state !== "archived", owner: access.scope, draftKey: `check:${item.item_id}:record`, draftOperationId: record.operationId });
@@ -58,7 +63,7 @@ function LoadedCheckItemCard({ item, checklist, epoch, writable, uploadable, rea
       attachment_refs: draft.attachments, ...(draft.checkedAt ? { checked_at: measuredAt } : {}), ...(draft.kind === "void" ? { supersedes_check_id: draft.voidTarget } : {}), criteria_snapshot_hash: draft.criteriaHash,
     }, epoch, draft.baseRevision);
   };
-  return <article data-testid="check-item" className="space-y-3 rounded-panel border border-line bg-surface p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-[15px] font-semibold">{item.title}</h2><p className="mt-1 text-[12px] text-muted">{BASIS_LABELS[item.basis_kind]} · 条目版本 {item.revision} · <span className={item.current_result === "fail" || item.needs_recheck ? "text-st-wait" : ""}>{item.current_result === "pass" ? item.pass_eligibility.label || CHECK_RESULT_LABELS.pass : CHECK_RESULT_LABELS[item.current_result]}{item.needs_recheck ? "（依据需复看）" : ""}</span></p></div><Button size="sm" variant="outline" disabled={locked} onClick={() => setEditOpen(true)}>修订本项</Button></div>
+  return <article ref={articleRef} data-testid="check-item" className="space-y-3 rounded-panel border border-line bg-surface p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-[15px] font-semibold">{item.title}</h2><p className="mt-1 text-[12px] text-muted">{BASIS_LABELS[item.basis_kind]} · 条目版本 {item.revision} · <span className={item.current_result === "fail" || item.needs_recheck ? "text-st-wait" : ""}>{item.current_result === "pass" ? item.pass_eligibility.label || CHECK_RESULT_LABELS.pass : CHECK_RESULT_LABELS[item.current_result]}{item.needs_recheck ? "（依据需复看）" : ""}</span></p></div><Button size="sm" variant="outline" disabled={locked} onClick={() => setEditOpen(true)}>修订本项</Button></div>
     <p className="text-[13px] text-ink-2">方法：{item.method_text || "待补充"}</p><p className="text-[13px] text-ink-2">判据：{item.criteria.text || "待核实，不能判定符合"}</p><p className="text-[12px] text-muted">适用条件：{conditionsText(item.conditions)}</p>
     {item.criteria.unresolved_standard_conflict && <p role="status" className="text-xs text-st-wait">已人工标记：个人要求与规范的冲突尚未核实。可在“修订本项”中核实并明确解除。</p>}
     {!item.pass_eligibility.allowed && <p className="text-[12px] text-st-wait">暂不能记录符合：{item.pass_eligibility.reasons.join("；")}</p>}
@@ -67,7 +72,7 @@ function LoadedCheckItemCard({ item, checklist, epoch, writable, uploadable, rea
       {record.backups.length === 1 ? "恢复现场草稿" : `恢复现场草稿（${new Date(time).toLocaleString()}）`}
     </Button>)}</div>}
     <details open={formOpen} onToggle={(event) => { if (event.currentTarget.open !== formOpen) setFormOpen(event.currentTarget.open); }}><summary className="cursor-pointer text-[13px] font-medium">填写核对、整改或复检记录</summary><form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); if (!locked && !invalid && !outdated) submit(); }}>
-      <p className="text-xs text-muted">收到回执后才算保存成功。未上传的照片需要重选。</p>
+      <p className="text-xs text-muted">收到回执后才算保存成功。待上传照片会暂存在本机，上传成功后才能关联。</p>
       {record.notice && <p role="status" className="text-xs text-st-wait">{record.notice}</p>}
       {outdated && <div role="status" className="space-y-2 text-xs text-st-wait"><p>判据已从草稿版本 {draft.baseRevision} 更新为 {item.revision}。先核对新版；旧观察不会自动用于新版通过。</p><Button size="sm" variant="outline" disabled={save.unknown} onClick={() => patch({ baseRevision: item.revision, criteriaHash: item.criteria_snapshot_hash, observations: {}, result: "unable_to_verify", pendingRequest: undefined })}>保留文字并按新版重新核对</Button></div>}
       <Field label="记录类型"><Select aria-label="记录类型" value={draft.kind} disabled={locked} onChange={(event) => patch({ kind: event.target.value as typeof draft.kind, pendingRequest: undefined })}><option value="inspection">检查或复检</option><option value="remediation">整改说明</option><option value="void">作废错误记录</option></Select></Field>
@@ -75,9 +80,9 @@ function LoadedCheckItemCard({ item, checklist, epoch, writable, uploadable, rea
       {draft.kind === "void" && <Field label="作废哪条记录"><Select aria-label="作废哪条记录" value={draft.voidTarget ?? ""} disabled={locked} onChange={(event) => patch({ voidTarget: event.target.value })}><option value="">请选择当前版本的错误记录</option>{item.checks.filter((check) => !check.voided && check.record_kind !== "void" && check.item_revision === item.revision).map((check) => <option key={check.check_id} value={check.check_id}>{check.checked_at} · {check.record_kind === "remediation" ? "整改" : CHECK_RESULT_LABELS[check.result ?? "unchecked"]}</option>)}</Select></Field>}
       <Field label={draft.kind === "void" ? "作废理由（必填）" : draft.result === "not_applicable" ? "不适用理由（必填）" : "问题、整改或补充说明"}><Textarea aria-label="记录说明" value={draft.note} disabled={locked} rows={3} onChange={(event) => patch({ note: event.target.value, pendingRequest: undefined })} /></Field>
       <Field label="实际观察时间" hint="留空按本次提交时间记录；补录早期观察不会覆盖较新的观察。"><Input aria-label="实际观察时间" type="datetime-local" value={draft.checkedAt} disabled={locked} onChange={(event) => patch({ checkedAt: event.target.value, pendingRequest: undefined })} /></Field>
-      <details><summary className="cursor-pointer text-[13px]">照片与附件（{draft.attachments.length}）</summary><div className="mt-3 space-y-3"><Field label="上传到哪份来源记录"><Select aria-label="附件来源记录" value={draft.sourceId} disabled={locked} onChange={(event) => patch({ sourceId: event.target.value, filePending: undefined })}><option value="">选择已建立的来源</option>{sources.map((source) => <option key={source.source_id} value={source.source_id}>{source.title}</option>)}</Select></Field><div className="flex flex-wrap gap-2"><SourceEditorButton disabled={locked} />{sources.find((source) => source.source_id === draft.sourceId) && <SourceEditorButton source={sources.find((source) => source.source_id === draft.sourceId)} disabled={locked} />}</div><p className="text-xs text-muted">可在这里建立或维护现场照片来源；保存来源后仍需明确选择，已填写的观察与附件不自动改变。</p>
-        {needsReselect && draft.filePending && <p role="status" className="text-xs text-st-wait">待上传文件“{draft.filePending}”已不在浏览器内，请重新选择；文字草稿已恢复。</p>}
-        {draft.sourceId && <AttachmentUploader capturePhoto key={draft.sourceId} sourceId={draft.sourceId} draftKey={`check:${item.item_id}:attachment:${draft.sourceId}`} projectId={checklist.project_id} epoch={epoch} disabled={locked || !uploadable} onFileSelected={(filePending) => { setNeedsReselect(false); patch({ filePending }); }} onReady={(attachment) => { setNeedsReselect(false); patch({ attachments: [...new Set([...draft.attachments, attachment.attachment_id])], filePending: undefined }); }} />}
+      <details open={attachmentsOpen} onToggle={(event) => { if (event.currentTarget.open !== attachmentsOpen) setAttachmentsOpen(event.currentTarget.open); }}><summary className="cursor-pointer text-[13px]">照片与附件（{draft.attachments.length}）</summary><div className="mt-3 space-y-3"><Field label="上传到哪份来源记录"><Select aria-label="附件来源记录" value={draft.sourceId} disabled={locked} onChange={(event) => patch({ sourceId: event.target.value, filePending: undefined })}><option value="">选择已建立的来源</option>{sources.map((source) => <option key={source.source_id} value={source.source_id}>{source.title}</option>)}</Select></Field><div className="flex flex-wrap gap-2"><SourceEditorButton disabled={locked} label="新建现场照片来源" preset={{ source_type: "site_photo", title: `现场照片 ${new Date().toLocaleDateString("zh-CN")}` }} onSaved={(source) => patch({ sourceId: source.source_id, filePending: undefined })} /><SourceEditorButton disabled={locked} />{sources.find((source) => source.source_id === draft.sourceId) && <SourceEditorButton source={sources.find((source) => source.source_id === draft.sourceId)} disabled={locked} />}</div><p className="text-xs text-muted">可在这里建立或维护现场照片来源；保存来源后仍需明确选择，已填写的观察与附件不自动改变。</p>
+        {needsReselect && draft.filePending && <p role="status" className="text-xs text-st-wait">待上传文件“{draft.filePending}”已不在本机暂存中，请重新选择；文字草稿已恢复。</p>}
+        {draft.sourceId && <AttachmentUploader autoUpload={captureEntry} capturePhoto key={draft.sourceId} sourceId={draft.sourceId} draftKey={`check:${item.item_id}:attachment:${draft.sourceId}`} projectId={checklist.project_id} epoch={epoch} disabled={locked || !uploadable} onFileSelected={(filePending) => { setNeedsReselect(false); patch({ filePending }); }} onReady={(attachment) => { setNeedsReselect(false); patch({ attachments: [...new Set([...draft.attachments, attachment.attachment_id])], filePending: undefined }); }} />}
         {sources.flatMap((source) => source.attachments.filter((attachment) => attachment.state === "ready")).map((attachment) => <label key={attachment.attachment_id} className="flex gap-2 text-xs"><input type="checkbox" disabled={locked} checked={draft.attachments.includes(attachment.attachment_id)} onChange={(event) => patch({ attachments: event.target.checked ? [...draft.attachments, attachment.attachment_id] : draft.attachments.filter((id) => id !== attachment.attachment_id), pendingRequest: undefined })} />{attachment.original_name}</label>)}
       </div></details><MutationNotice mutation={save} />
       {save.error && !save.unknown && <Button size="sm" variant="outline" onClick={() => void qc.invalidateQueries({ queryKey: personalKeys.checklist(checklist.instance_id) })}>核对服务器当前记录（保留草稿）</Button>}

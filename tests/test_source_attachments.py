@@ -47,10 +47,11 @@ def test_source_current_requires_human_check_and_revisions_stale_refs(personal_e
 
 def test_ready_upload_sha_download_and_exact_retry(personal_env):
     item = source(personal_env)
-    op = str(uuid.uuid4())
+    # iOS 的 UUID 字符串默认大写；服务端应归一化后仍能精确重放。
+    op = str(uuid.uuid4()).upper()
     first = upload(personal_env, item, op=op)
     assert first.status_code == 201, first.text
-    second = upload(personal_env, item, op=op)
+    second = upload(personal_env, item, op=op.lower())
     assert second.json() == first.json()
     attachment = first.json()["attachment"]
     assert attachment["state"] == "ready" and not attachment["missing"]
@@ -65,6 +66,29 @@ def test_ready_upload_sha_download_and_exact_retry(personal_env):
     con = db.connect()
     assert con.execute("SELECT COUNT(*) FROM source_attachment").fetchone()[0] == 1
     con.close()
+
+
+def test_attachment_head_and_if_range_share_the_get_validator(personal_env):
+    item = source(personal_env)
+    attachment = upload(personal_env, item).json()["attachment"]
+    client = personal_env["client"]
+    path = f"/api/attachments/{attachment['attachment_id']}/file"
+    full = client.get(path)
+    assert full.status_code == 200
+    etag = full.headers["etag"]
+    assert etag == '"' + attachment["sha256"] + '"'
+    head = client.head(path)
+    assert head.status_code == 200
+    assert head.content == b""
+    assert head.headers["content-length"] == str(len(png()))
+    assert head.headers["etag"] == etag
+    head_range = client.head(path, headers={"Range": "bytes=0-7"})
+    assert head_range.status_code == 206 and head_range.content == b""
+    assert head_range.headers["content-range"] == f"bytes 0-7/{len(png())}"
+    matched = client.get(path, headers={"Range": "bytes=0-7", "If-Range": etag})
+    assert matched.status_code == 206 and matched.content == png()[:8]
+    stale = client.get(path, headers={"Range": "bytes=0-7", "If-Range": '"stale"'})
+    assert stale.status_code == 200 and stale.content == png()
 
 
 @pytest.mark.parametrize("data,name,mime,status", [

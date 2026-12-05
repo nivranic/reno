@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'">
+<title>Passkey 验证 · Remote Mac</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="card narrow">
+  <p class="eyebrow">REMOTE MAC</p>
+  <h1>用 Passkey 验证</h1>
+  <p class="lead">验证在 Mac 服务的 localhost 页面完成。验证成功后回到 DSH，页面会自动收到短期会话。</p>
+  <button type="button" id="go">使用 Passkey</button>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <p class="muted small">没有 Passkey？关闭此页，在 DSH 里改用 Google Authenticator 验证码。</p>
+</main>
+<script src="/static/webauthn.js"></script>
+<script src="/static/passkey.js"></script>
+</body>
+</html>

@@ -7,6 +7,8 @@ import sys, json, urllib.request
 sys.path.insert(0, '.')
 from reno import config
 req = urllib.request.Request("https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    # 探针固定用 paas 的 glm-4.6；产品 atomize_model 是 coding-plan 的 GLM-5.3*，
+    # 两者配额通道不同，不要把探针改成产品模型。glm-4.6 是否仍可用未在本次复核中调用验证。
     data=json.dumps({"model":"glm-4.6","messages":[{"role":"user","content":"ok"}],
         "max_tokens":4,"thinking":{"type":"disabled"}}).encode(),
     headers={"Authorization":"Bearer "+config.get("zhipu_api_key"),"Content-Type":"application/json"})

@@ -29,3 +29,6 @@ docs/generated/
 /scripts/verify_checklist_summary_browser_v2.py
 /scripts/verify_checklist_summary_browser_views.py
 /scripts/verify_checklist_summary_normal_http.py
+
+# local temporary evidence / transfers
+debug/

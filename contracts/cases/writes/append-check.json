@@ -1,0 +1,380 @@
+{
+  "id": "writes.append-check",
+  "description": "追加核对记录。base_revision 是条目版本，不是清单版本；追加不改条目 revision。",
+  "method": "POST",
+  "path": "/api/checklist-items/<item_id>/checks",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "operation_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "primary_epoch": "<epoch>",
+      "base_revision": 1,
+      "changes": {
+        "record_kind": "inspection",
+        "result": "unable_to_verify",
+        "note": "合同样例复核观察",
+        "criteria_snapshot_hash": "<item_criteria_hash>"
+      }
+    }
+  },
+  "variants": [
+    {
+      "name": "same-envelope-replay",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          "primary_epoch": "<epoch>",
+          "base_revision": 1,
+          "changes": {
+            "record_kind": "inspection",
+            "result": "unable_to_verify",
+            "note": "合同样例复核观察",
+            "criteria_snapshot_hash": "<item_criteria_hash>"
+          }
+        }
+      },
+      "expected": {
+        "same_as": "main"
+      }
+    },
+    {
+      "name": "stale-base-revision",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          "primary_epoch": "<epoch>",
+          "base_revision": 0,
+          "changes": {
+            "record_kind": "inspection",
+            "result": "unable_to_verify",
+            "note": "旧条目版本",
+            "criteria_snapshot_hash": "<item_criteria_hash>"
+          }
+        }
+      },
+      "expected": {
+        "status": 409,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "条目已修订，请保留观察并核对新版本",
+          "code": "REVISION_CONFLICT",
+          "current_revision": 1,
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "missing-base-revision",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "99999999-9999-4999-8999-999999999999",
+          "primary_epoch": "<epoch>",
+          "changes": {
+            "record_kind": "inspection",
+            "result": "unable_to_verify",
+            "note": "没有条目版本",
+            "criteria_snapshot_hash": "<item_criteria_hash>"
+          }
+        }
+      },
+      "expected": {
+        "status": 428,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "必须提供条目版本",
+          "code": "REVISION_REQUIRED",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "criteria-hash-changed",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "operation_id": "12345678-1234-4234-8234-123456789abc",
+          "primary_epoch": "<epoch>",
+          "base_revision": 1,
+          "changes": {
+            "record_kind": "inspection",
+            "result": "unable_to_verify",
+            "note": "判据已改写",
+            "criteria_snapshot_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        }
+      },
+      "expected": {
+        "status": 409,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "判据已变化，请保留观察并重新核对",
+          "code": "EVIDENCE_CHANGED",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "check": {
+        "check_id": "<uuid>",
+        "item_id": "<item_id>",
+        "item_revision": 1,
+        "criteria_snapshot_hash": "<item_criteria_hash>",
+        "operation_id": "<uuid>",
+        "commit_seq": 2,
+        "record_kind": "inspection",
+        "result": "unable_to_verify",
+        "note": "合同样例复核观察",
+        "checked_at": "<timestamp>",
+        "created_at": "<timestamp>",
+        "supersedes_check_id": null,
+        "measurements": [],
+        "attachment_refs": []
+      },
+      "item": {
+        "item_id": "<item_id>",
+        "instance_id": "<checklist_id>",
+        "title": "现场拍照记录",
+        "method_text": "目视并拍照记录",
+        "basis_kind": "observation_only",
+        "criteria_state": "needs_verification",
+        "position": 0,
+        "revision": 1,
+        "created_at": "<timestamp>",
+        "updated_at": "<timestamp>",
+        "project_id": "<project_id>",
+        "conditions": {},
+        "criteria": {
+          "conditions_confirmed": false,
+          "product_model": "",
+          "required_observations": [],
+          "requirement_confirmed": false,
+          "text": "",
+          "unresolved_standard_conflict": false
+        },
+        "refs": [],
+        "checks": [
+          {
+            "check_id": "<uuid>",
+            "item_id": "<item_id>",
+            "item_revision": 1,
+            "criteria_snapshot_hash": "<item_criteria_hash>",
+            "operation_id": "<check_operation_id>",
+            "commit_seq": 1,
+            "record_kind": "inspection",
+            "result": "unable_to_verify",
+            "note": "合同样例观察",
+            "checked_at": "<timestamp>",
+            "created_at": "<timestamp>",
+            "supersedes_check_id": null,
+            "measurements": [],
+            "attachment_refs": [],
+            "voided": false,
+            "current_version": true,
+            "attachment_issues": []
+          },
+          {
+            "check_id": "<uuid>",
+            "item_id": "<item_id>",
+            "item_revision": 1,
+            "criteria_snapshot_hash": "<item_criteria_hash>",
+            "operation_id": "<uuid>",
+            "commit_seq": 2,
+            "record_kind": "inspection",
+            "result": "unable_to_verify",
+            "note": "合同样例复核观察",
+            "checked_at": "<timestamp>",
+            "created_at": "<timestamp>",
+            "supersedes_check_id": null,
+            "measurements": [],
+            "attachment_refs": [],
+            "voided": false,
+            "current_version": true,
+            "attachment_issues": []
+          }
+        ],
+        "current_result": "unable_to_verify",
+        "current_check": {
+          "check_id": "<uuid>",
+          "item_id": "<item_id>",
+          "item_revision": 1,
+          "criteria_snapshot_hash": "<item_criteria_hash>",
+          "operation_id": "<uuid>",
+          "commit_seq": 2,
+          "record_kind": "inspection",
+          "result": "unable_to_verify",
+          "note": "合同样例复核观察",
+          "checked_at": "<timestamp>",
+          "created_at": "<timestamp>",
+          "supersedes_check_id": null,
+          "measurements": [],
+          "attachment_refs": [],
+          "voided": false,
+          "current_version": true,
+          "attachment_issues": []
+        },
+        "criteria_snapshot_hash": "<item_criteria_hash>",
+        "pass_eligibility": {
+          "allowed": false,
+          "reasons": [
+            "视频建议和单纯观察不能直接作为符合判据",
+            "需要明确判据和检查方法",
+            "需要填写并确认本项适用条件",
+            "需要明确本项必需记录的观察或实测内容"
+          ],
+          "label": "待核实"
+        },
+        "needs_recheck": false
+      },
+      "checklist": {
+        "instance_id": "<checklist_id>",
+        "project_id": "<project_id>",
+        "title": "合同样例清单",
+        "space": "卫生间",
+        "stage": "泥瓦",
+        "basis_kb_revision": 0,
+        "lifecycle_state": "active",
+        "revision": 1,
+        "created_at": "<timestamp>",
+        "updated_at": "<timestamp>",
+        "archived_at": null,
+        "items": [
+          {
+            "item_id": "<item_id>",
+            "instance_id": "<checklist_id>",
+            "title": "现场拍照记录",
+            "method_text": "目视并拍照记录",
+            "basis_kind": "observation_only",
+            "criteria_state": "needs_verification",
+            "position": 0,
+            "revision": 1,
+            "created_at": "<timestamp>",
+            "updated_at": "<timestamp>",
+            "project_id": "<project_id>",
+            "conditions": {},
+            "criteria": {
+              "conditions_confirmed": false,
+              "product_model": "",
+              "required_observations": [],
+              "requirement_confirmed": false,
+              "text": "",
+              "unresolved_standard_conflict": false
+            },
+            "refs": [],
+            "checks": [
+              {
+                "check_id": "<uuid>",
+                "item_id": "<item_id>",
+                "item_revision": 1,
+                "criteria_snapshot_hash": "<item_criteria_hash>",
+                "operation_id": "<check_operation_id>",
+                "commit_seq": 1,
+                "record_kind": "inspection",
+                "result": "unable_to_verify",
+                "note": "合同样例观察",
+                "checked_at": "<timestamp>",
+                "created_at": "<timestamp>",
+                "supersedes_check_id": null,
+                "measurements": [],
+                "attachment_refs": [],
+                "voided": false,
+                "current_version": true,
+                "attachment_issues": []
+              },
+              {
+                "check_id": "<uuid>",
+                "item_id": "<item_id>",
+                "item_revision": 1,
+                "criteria_snapshot_hash": "<item_criteria_hash>",
+                "operation_id": "<uuid>",
+                "commit_seq": 2,
+                "record_kind": "inspection",
+                "result": "unable_to_verify",
+                "note": "合同样例复核观察",
+                "checked_at": "<timestamp>",
+                "created_at": "<timestamp>",
+                "supersedes_check_id": null,
+                "measurements": [],
+                "attachment_refs": [],
+                "voided": false,
+                "current_version": true,
+                "attachment_issues": []
+              }
+            ],
+            "current_result": "unable_to_verify",
+            "current_check": {
+              "check_id": "<uuid>",
+              "item_id": "<item_id>",
+              "item_revision": 1,
+              "criteria_snapshot_hash": "<item_criteria_hash>",
+              "operation_id": "<uuid>",
+              "commit_seq": 2,
+              "record_kind": "inspection",
+              "result": "unable_to_verify",
+              "note": "合同样例复核观察",
+              "checked_at": "<timestamp>",
+              "created_at": "<timestamp>",
+              "supersedes_check_id": null,
+              "measurements": [],
+              "attachment_refs": [],
+              "voided": false,
+              "current_version": true,
+              "attachment_issues": []
+            },
+            "criteria_snapshot_hash": "<item_criteria_hash>",
+            "pass_eligibility": {
+              "allowed": false,
+              "reasons": [
+                "视频建议和单纯观察不能直接作为符合判据",
+                "需要明确判据和检查方法",
+                "需要填写并确认本项适用条件",
+                "需要明确本项必需记录的观察或实测内容"
+              ],
+              "label": "待核实"
+            },
+            "needs_recheck": false
+          }
+        ],
+        "state": "active",
+        "progress": {
+          "total": 1,
+          "complete": 0
+        }
+      },
+      "operation_id": "<uuid>",
+      "personal_read_version": "<personal_read_version>"
+    }
+  }
+}

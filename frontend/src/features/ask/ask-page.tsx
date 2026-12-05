@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Loader2, MessagesSquare } from "lucide-react";
 import type { AskRef } from "@/lib/api-types";
 import { clearAskSession, patchAsk, submitAsk, useReadingSession } from "@/lib/reading-session";
+import { useImeEnterGuard } from "@/lib/use-ime-enter";
 import { useReadingScroll } from "@/lib/url-state";
 import { EvidenceLink } from "@/components/shared/evidence-link";
 import { KnowledgeDetails } from "@/components/shared/knowledge-details";
@@ -96,6 +97,7 @@ export default function AskPage() {
   const { ask, storageNotice } = useReadingSession();
   const { turns, draft: input, error } = ask;
   const pending = ask.status === "submitting";
+  const ime = useImeEnterGuard<HTMLTextAreaElement>();
   const listRef = useRef<HTMLDivElement>(null);
   useReadingScroll("ask", listRef, ask.session_id);
   // shared (cached) videos query — only used for the live KB size in the
@@ -221,8 +223,9 @@ export default function AskPage() {
             value={input}
             maxLength={12000}
             onChange={(e) => patchAsk({ draft: e.target.value })}
+            {...ime.compositionHandlers}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !e.shiftKey && !ime.isImeKey(e)) {
                 e.preventDefault();
                 send();
               }

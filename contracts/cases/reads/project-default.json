@@ -1,0 +1,31 @@
+{
+  "id": "reads.project-default",
+  "description": "默认项目；首次启动时客户端用它取得 project_id，不创建新项目。",
+  "method": "GET",
+  "path": "/api/projects/default",
+  "request": {
+    "headers": {}
+  },
+  "variants": [],
+  "expected": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "enabled": true,
+      "project": {
+        "project_id": "<project_id>",
+        "name": "我的装修",
+        "revision": 1,
+        "created_at": "<timestamp>",
+        "updated_at": "<timestamp>",
+        "archived_at": null,
+        "profile": {}
+      },
+      "personal_read_version": "<personal_read_version>"
+    }
+  }
+}

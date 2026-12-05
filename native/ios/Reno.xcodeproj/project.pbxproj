@@ -1,0 +1,569 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2B0000000000000000000001 /* RenoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000001 /* RenoApp.swift */; };
+		2B0000000000000000000002 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000002 /* AppModel.swift */; };
+		2B0000000000000000000003 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000003 /* APIClient.swift */; };
+		2B0000000000000000000004 /* APIError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000004 /* APIError.swift */; };
+		2B0000000000000000000005 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000005 /* KeychainStore.swift */; };
+		2B0000000000000000000006 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000006 /* Models.swift */; };
+		2B0000000000000000000007 /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000007 /* ConnectView.swift */; };
+		2B0000000000000000000008 /* ChecklistListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000008 /* ChecklistListView.swift */; };
+		2B0000000000000000000009 /* ChecklistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000009 /* ChecklistDetailView.swift */; };
+		2B000000000000000000000A /* FixtureDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000000A /* FixtureDecodingTests.swift */; };
+		2B000000000000000000000B /* APIClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000000B /* APIClientTests.swift */; };
+		2B000000000000000000000C /* RenoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000000C /* RenoUITests.swift */; };
+		2B0000000000000000000013 /* capabilities.json in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000013 /* capabilities.json */; };
+		2B0000000000000000000014 /* project-default.json in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000014 /* project-default.json */; };
+		2B0000000000000000000015 /* checklists-list.json in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000015 /* checklists-list.json */; };
+		2B0000000000000000000016 /* checklist-detail.json in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000016 /* checklist-detail.json */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		6F0000000000000000000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6F0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4D0000000000000000000001;
+			remoteInfo = Reno;
+		};
+		6F0000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6F0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4D0000000000000000000001;
+			remoteInfo = Reno;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1A0000000000000000000001 /* RenoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoApp.swift; sourceTree = "<group>"; };
+		1A0000000000000000000002 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		1A0000000000000000000003 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		1A0000000000000000000004 /* APIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIError.swift; sourceTree = "<group>"; };
+		1A0000000000000000000005 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		1A0000000000000000000006 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		1A0000000000000000000007 /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
+		1A0000000000000000000008 /* ChecklistListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecklistListView.swift; sourceTree = "<group>"; };
+		1A0000000000000000000009 /* ChecklistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecklistDetailView.swift; sourceTree = "<group>"; };
+		1A000000000000000000000A /* FixtureDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureDecodingTests.swift; sourceTree = "<group>"; };
+		1A000000000000000000000B /* APIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClientTests.swift; sourceTree = "<group>"; };
+		1A000000000000000000000C /* RenoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenoUITests.swift; sourceTree = "<group>"; };
+		1A000000000000000000000D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		1A000000000000000000000E /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Debug.plist"; sourceTree = "<group>"; };
+		1A0000000000000000000010 /* Reno.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Reno.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000011 /* RenoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RenoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000012 /* RenoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RenoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000013 /* capabilities.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "capabilities.json"; sourceTree = "<group>"; };
+		1A0000000000000000000014 /* project-default.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "project-default.json"; sourceTree = "<group>"; };
+		1A0000000000000000000015 /* checklists-list.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "checklists-list.json"; sourceTree = "<group>"; };
+		1A0000000000000000000016 /* checklist-detail.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "checklist-detail.json"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5E0000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3C0000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				3C0000000000000000000002 /* Reno */,
+				3C0000000000000000000008 /* RenoTests */,
+				3C000000000000000000000A /* RenoUITests */,
+				3C000000000000000000000B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000002 /* Reno */ = {
+			isa = PBXGroup;
+			children = (
+				3C0000000000000000000003 /* App */,
+				3C0000000000000000000004 /* Core */,
+				3C0000000000000000000005 /* Features */,
+				1A000000000000000000000D /* Info.plist */,
+				1A000000000000000000000E /* Info-Debug.plist */,
+			);
+			path = Reno;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000003 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000001 /* RenoApp.swift */,
+				1A0000000000000000000002 /* AppModel.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000004 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000003 /* APIClient.swift */,
+				1A0000000000000000000004 /* APIError.swift */,
+				1A0000000000000000000005 /* KeychainStore.swift */,
+				1A0000000000000000000006 /* Models.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000005 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				3C0000000000000000000006 /* Connect */,
+				3C0000000000000000000007 /* Checklists */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000006 /* Connect */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000007 /* ConnectView.swift */,
+			);
+			path = Connect;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000007 /* Checklists */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000008 /* ChecklistListView.swift */,
+				1A0000000000000000000009 /* ChecklistDetailView.swift */,
+			);
+			path = Checklists;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000008 /* RenoTests */ = {
+			isa = PBXGroup;
+			children = (
+				1A000000000000000000000A /* FixtureDecodingTests.swift */,
+				1A000000000000000000000B /* APIClientTests.swift */,
+				3C0000000000000000000009 /* fixtures */,
+			);
+			path = RenoTests;
+			sourceTree = "<group>";
+		};
+		3C0000000000000000000009 /* fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000013 /* capabilities.json */,
+				1A0000000000000000000014 /* project-default.json */,
+				1A0000000000000000000015 /* checklists-list.json */,
+				1A0000000000000000000016 /* checklist-detail.json */,
+			);
+			path = fixtures;
+			sourceTree = "<group>";
+		};
+		3C000000000000000000000A /* RenoUITests */ = {
+			isa = PBXGroup;
+			children = (
+				1A000000000000000000000C /* RenoUITests.swift */,
+			);
+			path = RenoUITests;
+			sourceTree = "<group>";
+		};
+		3C000000000000000000000B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000010 /* Reno.app */,
+				1A0000000000000000000011 /* RenoTests.xctest */,
+				1A0000000000000000000012 /* RenoUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4D0000000000000000000001 /* Reno */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A0000000000000000000002 /* Build configuration list for PBXNativeTarget "Reno" */;
+			buildPhases = (
+				5E0000000000000000000001 /* Sources */,
+				5E0000000000000000000002 /* Frameworks */,
+				5E0000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Reno;
+			productName = Reno;
+			productReference = 1A0000000000000000000010 /* Reno.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4D0000000000000000000002 /* RenoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A0000000000000000000003 /* Build configuration list for PBXNativeTarget "RenoTests" */;
+			buildPhases = (
+				5E0000000000000000000004 /* Sources */,
+				5E0000000000000000000005 /* Frameworks */,
+				5E0000000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6F0000000000000000000002 /* PBXTargetDependency */,
+			);
+			name = RenoTests;
+			productName = RenoTests;
+			productReference = 1A0000000000000000000011 /* RenoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		4D0000000000000000000003 /* RenoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A0000000000000000000004 /* Build configuration list for PBXNativeTarget "RenoUITests" */;
+			buildPhases = (
+				5E0000000000000000000007 /* Sources */,
+				5E0000000000000000000008 /* Frameworks */,
+				5E0000000000000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6F0000000000000000000003 /* PBXTargetDependency */,
+			);
+			name = RenoUITests;
+			productName = RenoUITests;
+			productReference = 1A0000000000000000000012 /* RenoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6F0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					4D0000000000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					4D0000000000000000000002 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 4D0000000000000000000001;
+					};
+					4D0000000000000000000003 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 4D0000000000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = 7A0000000000000000000001 /* Build configuration list for PBXProject "Reno" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 3C0000000000000000000001;
+			productRefGroup = 3C000000000000000000000B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4D0000000000000000000001 /* Reno */,
+				4D0000000000000000000002 /* RenoTests */,
+				4D0000000000000000000003 /* RenoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5E0000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B0000000000000000000013 /* capabilities.json in Resources */,
+				2B0000000000000000000014 /* project-default.json in Resources */,
+				2B0000000000000000000015 /* checklists-list.json in Resources */,
+				2B0000000000000000000016 /* checklist-detail.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5E0000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B0000000000000000000001 /* RenoApp.swift in Sources */,
+				2B0000000000000000000002 /* AppModel.swift in Sources */,
+				2B0000000000000000000003 /* APIClient.swift in Sources */,
+				2B0000000000000000000004 /* APIError.swift in Sources */,
+				2B0000000000000000000005 /* KeychainStore.swift in Sources */,
+				2B0000000000000000000006 /* Models.swift in Sources */,
+				2B0000000000000000000007 /* ConnectView.swift in Sources */,
+				2B0000000000000000000008 /* ChecklistListView.swift in Sources */,
+				2B0000000000000000000009 /* ChecklistDetailView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B000000000000000000000A /* FixtureDecodingTests.swift in Sources */,
+				2B000000000000000000000B /* APIClientTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B000000000000000000000C /* RenoUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		6F0000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4D0000000000000000000001 /* Reno */;
+			targetProxy = 6F0000000000000000000004 /* PBXContainerItemProxy */;
+		};
+		6F0000000000000000000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4D0000000000000000000001 /* Reno */;
+			targetProxy = 6F0000000000000000000005 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		8B0000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8B0000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		8B0000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Reno/Info-Debug.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.reno.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8B0000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Reno/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.reno.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		8B0000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.reno.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Reno.app/Reno";
+			};
+			name = Debug;
+		};
+		8B0000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.reno.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Reno.app/Reno";
+			};
+			name = Release;
+		};
+		8B0000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.reno.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Reno;
+			};
+			name = Debug;
+		};
+		8B0000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.reno.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Reno;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7A0000000000000000000001 /* Build configuration list for PBXProject "Reno" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B0000000000000000000001 /* Debug */,
+				8B0000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A0000000000000000000002 /* Build configuration list for PBXNativeTarget "Reno" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B0000000000000000000003 /* Debug */,
+				8B0000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A0000000000000000000003 /* Build configuration list for PBXNativeTarget "RenoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B0000000000000000000005 /* Debug */,
+				8B0000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A0000000000000000000004 /* Build configuration list for PBXNativeTarget "RenoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B0000000000000000000007 /* Debug */,
+				8B0000000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 6F0000000000000000000001 /* Project object */;
+}

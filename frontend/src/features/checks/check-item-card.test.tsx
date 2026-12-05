@@ -37,6 +37,13 @@ function LiveItem() {
 }
 beforeEach(() => { installPersonalFixtures(); sessionStorage.clear(); localStorage.clear(); });
 
+it("opens the record and photo sections when the capture shortcut targets the item", async () => {
+  server.use(http.get(`/api/checklists/${original.instance_id}`, () => HttpResponse.json({ checklist: list(original) })));
+  renderWithApp(<CheckItemCard item={original} checklist={list(original)} libraryId="cas-test-library" epoch={1} writable uploadable captureEntry />);
+  expect(await screen.findByLabelText("记录说明")).toBeVisible();
+  expect(screen.getByText(/^照片与附件/).closest("details")).toHaveAttribute("open");
+});
+
 it("keeps the edit revision across a background refresh and only rebases after explicit review", async () => {
   let current = structuredClone(original);
   const writes: MutationEnvelope<CheckItemInput>[] = [];

@@ -86,8 +86,15 @@ def test_live_worker_is_not_reset_and_expired_job_recovers(task_env, monkeypatch
 def test_daemon_waits_out_an_abandoned_lease_without_another_user_request(task_env, monkeypatch):
     import threading
     job = tasks.submit("process", "video")
-    monkeypatch.setattr(tasks, "LEASE_MS", 150)
     assert tasks.acquire_worker("stopped-before-restart")
+    # Force the abandoned lease to be expired instead of shrinking LEASE_MS:
+    # a 150 ms lease can expire between the daemon's acquire and its first
+    # claim on a loaded machine, leaving the daemon unable to claim anything.
+    con = db.connect()
+    con.execute("UPDATE worker_lease SET lease_until=? WHERE scope=? AND owner_id=?",
+                (tasks.clock_ms() - 1, tasks.WORKER_SCOPE, "stopped-before-restart"))
+    con.commit()
+    con.close()
     dispatched = threading.Event()
     monkeypatch.setattr(worker, "dispatch", lambda job: dispatched.set() or {})
     worker.ensure_running()

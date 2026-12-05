@@ -1,0 +1,57 @@
+name: pr-fast
+
+# Quick signal for pull requests: frontend checks + the 28-file backend set
+# from tests/pr_fast.txt. The full suite in ci.yml remains the release gate.
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "reno/**"
+      - "tests/**"
+      - "frontend/**"
+      - "requirements.txt"
+      - ".github/workflows/pr-fast.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx vitest run
+      - run: npm run build
+
+  backend-fast:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: build frontend for web_ui tests
+        run: npm ci && npm run build
+        working-directory: frontend
+      - name: pytest (PR fast set)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: grep -v '^[[:space:]]*#' tests/pr_fast.txt | xargs python -m pytest -q

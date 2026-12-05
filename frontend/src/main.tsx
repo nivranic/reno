@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { RouterProvider } from "react-router";
 import { Providers } from "./app/providers";
 import { router } from "./app/router";
+import { registerPwa } from "./lib/pwa";
 import "./styles/global.css";
 
 async function bootstrap() {
@@ -23,3 +24,4 @@ async function bootstrap() {
 }
 
 void bootstrap();
+registerPwa();

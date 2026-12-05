@@ -14,15 +14,15 @@ import { EvidenceSnapshot } from "./evidence-snapshot";
 
 export const SOURCE_TYPES = { manual_note: "人工备注", standard_record: "规范条文记录", product_document: "产品说明", quote: "报价资料", site_photo: "现场照片" };
 const EMPTY_SOURCE: SourceChanges = { source_type: "manual_note", title: "", publisher: "", document_no: "", edition: "", published_on: "", valid_from: "", valid_to: "", source_url: "", locator: "", excerpt: "", scope: {}, verification_state: "unverified", validity: "unknown", checked_at: null, check_note: "" };
-export function SourceRecordDialog({ open, onOpenChange, source, onSaved }: { open: boolean; onOpenChange: (open: boolean) => void; source?: SourceRecord; onSaved?: (source: SourceRecord) => void }) {
+export function SourceRecordDialog({ open, onOpenChange, source, onSaved, preset }: { open: boolean; onOpenChange: (open: boolean) => void; source?: SourceRecord; onSaved?: (source: SourceRecord) => void; preset?: Partial<SourceChanges> }) {
   const access = usePersonalProject();
   if (!access.writable) return null;
-  return <WritableSourceRecordDialog key={JSON.stringify([access.scope, source?.source_id ?? "create"])} open={open} onOpenChange={onOpenChange} source={source} onSaved={onSaved} />;
+  return <WritableSourceRecordDialog key={JSON.stringify([access.scope, source?.source_id ?? "create", preset?.source_type ?? ""])} open={open} onOpenChange={onOpenChange} source={source} onSaved={onSaved} preset={preset} />;
 }
-function WritableSourceRecordDialog({ open, onOpenChange, source, onSaved }: { open: boolean; onOpenChange: (open: boolean) => void; source?: SourceRecord; onSaved?: (source: SourceRecord) => void }) {
+function WritableSourceRecordDialog({ open, onOpenChange, source, onSaved, preset }: { open: boolean; onOpenChange: (open: boolean) => void; source?: SourceRecord; onSaved?: (source: SourceRecord) => void; preset?: Partial<SourceChanges> }) {
   const access = usePersonalProject(); const project = access.project.data?.project; const qc = useQueryClient(); const toast = useToast();
-  const draftKey = source ? `source:${source.source_id}:edit` : `source:${project!.project_id}:create`;
-  const { draft: edit, setDraft: setEdit, clear, notice } = usePersonalDraft({ scope: access.scope, key: draftKey, label: source ? `来源：${source.title}` : "新建依据资料", initial: () => ({ source: source ? { ...EMPTY_SOURCE, ...source } : EMPTY_SOURCE, baseRevision: source?.revision }), describe: ({ source: value, baseRevision }) => [
+  const draftKey = source ? `source:${source.source_id}:edit` : `source:${project!.project_id}:create${preset?.source_type ? `:${preset.source_type}` : ""}`;
+  const { draft: edit, setDraft: setEdit, clear, notice } = usePersonalDraft({ scope: access.scope, key: draftKey, label: source ? `来源：${source.title}` : preset?.source_type === "site_photo" ? "新建现场照片来源" : "新建依据资料", initial: () => ({ source: source ? { ...EMPTY_SOURCE, ...source } : { ...EMPTY_SOURCE, ...preset }, baseRevision: source?.revision }), describe: ({ source: value, baseRevision }) => [
     `资料类型：${SOURCE_TYPES[value.source_type]}`, `资料标题：${value.title}`, `发布方：${value.publisher}`, `规范编号或型号：${value.document_no}`, `版本：${value.edition}`, `发布日期：${value.published_on}`, `生效日期：${value.valid_from}`, `失效日期：${value.valid_to}`, `原文链接：${value.source_url}`, `原文定位：${value.locator}`, `原文摘录：${value.excerpt}`, `说明书适用型号：${value.scope.model ?? ""}`, `适用范围：${conditionsText(Object.fromEntries(Object.entries(value.scope).filter(([key]) => key !== "model")))}`, `原文核对：${value.verification_state === "user_checked" ? "用户已核对原文" : "未核对"}`, `有效性：${({ unknown: "未知", current: "用户记录为现行", superseded: "已被替代", withdrawn: "已撤销" })[value.validity]}`, `核对时间：${value.checked_at ?? ""}`, `核对说明：${value.check_note}`, `草稿基于版本：${baseRevision ?? "新建"}`].join("\n") });
   const draft = edit.source; const baseRevision = edit.baseRevision;
   const setDraft = (action: (value: SourceChanges) => SourceChanges) => setEdit((edit) => ({ ...edit, source: action(edit.source) }));

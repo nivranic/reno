@@ -29,7 +29,7 @@ async def json_body(request: Request) -> dict:
 
 
 @router.get("/frame/{video_id}/{ms}")
-def frame_at(video_id: str, ms: int):
+def frame_at(video_id: str, ms: int, request: Request):
     """Real-time frame extraction at evidence time - frame-accurate jump,
     cached. This replaces nearest-kept-frame lookup (feasibility §3.6)."""
     from .storage_response import protected_media_path
@@ -50,6 +50,16 @@ def frame_at(video_id: str, ms: int):
         # container yields no frame and must not fall out as a 500
         dur = asset["duration_ms"] or ms
         ms = max(0, min(ms, max(0, dur - 200)))
+        # The frame is content-addressed by the video sha and the exact ms, so a
+        # client may cache it and revalidate without paying for extraction.
+        from .storage_response import etag_matches, not_modified
+        headers = {}
+        content_sha = asset["content_sha256"]
+        if content_sha:
+            etag = '"' + content_sha + "-" + str(ms) + '"'
+            headers = {"ETag": etag, "Cache-Control": "private, max-age=86400"}
+            if etag_matches(request.headers.get("if-none-match"), etag):
+                return not_modified(headers)
         try:
             budget = config.frame_cache_budget_bytes()
         except (OSError, ValueError):
@@ -63,10 +73,10 @@ def frame_at(video_id: str, ms: int):
                                 status_code=exc.status)
         # Capture bytes while the cross-process cache guard is held. Returning
         # FileResponse would reopen the path after an eviction could remove it.
-        return Response(data, media_type="image/jpeg")
+        return Response(data, media_type="image/jpeg", headers=headers)
 
 
-@router.get("/video/{video_id}/file")
+@router.api_route("/video/{video_id}/file", methods=["GET", "HEAD"])
 def video_file(video_id: str, request: Request):
     from .storage_response import media_response
     profile = storage_admin.profile()
@@ -79,7 +89,10 @@ def video_file(video_id: str, request: Request):
         resolved = config.resolve_media(files["video"])
         if resolved is None or not resolved.is_file():
             raise HTTPException(404, "no media file")
-        return media_response(resolved, request.headers.get("range"), profile=profile)
+        return media_response(resolved, request.headers.get("range"), profile=profile,
+                              etag=asset["content_sha256"], if_range=request.headers.get("if-range"),
+                              if_none_match=request.headers.get("if-none-match"),
+                              head=request.method == "HEAD")
 
 
 @router.get("/video/{video_id}/events")

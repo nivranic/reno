@@ -1,16 +1,18 @@
 # reno 移动端 H5 适配 · 测试报告
 
+> 2026-12-01 现状：Vitest 48 文件 / 379 项；Playwright 19 个 spec 文件（本次未重跑，不宣称全绿）；后端 PR 快速集见 `tests/pr_fast.txt`；构建主包 458.09 kB（gzip 148.27 kB）。下文 2026-09-25 的数字是历史执行记录，不再当作当前基线。
+
 - 日期：2026-09-25
 - 被测：`frontend/`（React 19 + TS + Vite + Tailwind4），后端 `reno serve`（本地 8765）
-- 依据：`reno-mobile-h5-adaptation-plan.md` §18（测试矩阵）与 §19.2（交付物）
+- 依据：移动 H5 适配方案（原方案文件未入库）§18（测试矩阵）与 §19.2（交付物）
 
 ## 1. 执行环境
 
 | 项 | 值 |
 |---|---|
 | 自动化浏览器 | Playwright MCP（Chromium），视口 390×844（手机）与 1440×900（PC） |
-| 单元/组件测试 | Vitest 40 用例（jsdom + MSW），`cd frontend && npx vitest run` |
-| 后端测试 | pytest 10 用例，`.venv/Scripts/python -m pytest -q` |
+| 单元/组件测试 | Vitest 40 用例（2026-09-25 历史值；当前见文首） |
+| 后端测试 | pytest 10 用例（2026-09-25 历史值；现行 PR 快速集 26 文件） |
 | 类型检查 | `tsc --noEmit` 通过 |
 | 构建产物 | `npm run build` 成功（es2022） |
 | 数据规模 | 28 视频 / 354 原子 / 19 聚类 / 13 冲突（真实库，非 fixture） |
@@ -19,7 +21,7 @@
 
 ### 已实现 + 桌面浏览器模拟验证（Playwright 390×844 截图复核）
 
-- 底部主导航：一级页面显示（5 入口），视频详情/问答/报告阅读态自动隐藏（截图 `after-mobile-inbox.png`、`after-mobile-workbench.png`、`after-mobile-report-reading.png`）。
+- 底部主导航：一级页面显示（6 入口：我的装修/收件箱/知识问答/搜索/争议复核/报告），视频详情/问答/报告阅读态自动隐藏（截图 `after-mobile-inbox.png`、`after-mobile-workbench.png`、`after-mobile-report-reading.png`）。
 - 工作台手机态：默认进入知识阅读标签；`?t=ms` 深链进入证据标签；竖屏视频 object-contain 不溢出；抽帧竞态守卫（代码审查确认）。
 - 导入面板：手机全屏化；粘贴按钮仅在支持 Clipboard API 时渲染、点击才读取（截图 `after-mobile-import.png`）。
 - 争议两步提交：选择高亮不写入，提交按钮未选时禁用（截图 `after-mobile-conflicts.png`）。

@@ -1,5 +1,7 @@
 # reno 前端测试报告(frontend-testing)
 
+> 2026-12-01 现状：Vitest 48 文件 / 379 项全过；`typecheck` 通过，`lint` 0 error（1 条既有 `react-hooks/exhaustive-deps` warning）；构建主包 458.09 kB（gzip 148.27 kB）；Playwright 19 个 spec 文件，本次未重跑。下文 2026-09-20 的执行记录是历史值，不再当作当前基线。
+
 > 2026-09-20。全部结果来自真实执行;未验证项如实列出(§4)。
 > 本机:Windows 11 26200 / Node 22.22.1 / npm 10.9.4(registry npmmirror)/ Python venv。
 

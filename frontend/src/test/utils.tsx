@@ -19,9 +19,9 @@ export function makeTestQueryClient() {
 
 export function renderWithApp(
   ui: ReactNode,
-  opts?: { route?: string } & Omit<RenderOptions, "wrapper">,
+  opts?: { route?: string; path?: string } & Omit<RenderOptions, "wrapper">,
 ) {
-  const router = createMemoryRouter([{ path: "/", element: ui }], {
+  const router = createMemoryRouter([{ path: opts?.path ?? "/", element: ui }], {
     initialEntries: [opts?.route ?? "/"],
   });
   const client = makeTestQueryClient();

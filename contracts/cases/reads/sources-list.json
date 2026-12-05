@@ -1,0 +1,68 @@
+{
+  "id": "reads.sources-list",
+  "description": "来源记录分页列表；附件只以 attachment_id 引用，文件需单独取。",
+  "method": "GET",
+  "path": "/api/projects/<project_id>/sources",
+  "request": {
+    "headers": {}
+  },
+  "variants": [],
+  "expected": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "sources": [
+        {
+          "source_id": "<source_id>",
+          "project_id": "<project_id>",
+          "source_type": "site_photo",
+          "title": "合同样例来源",
+          "publisher": "",
+          "document_no": "",
+          "edition": "",
+          "published_on": "",
+          "valid_from": "",
+          "valid_to": "",
+          "source_url": "",
+          "locator": "",
+          "excerpt": "",
+          "verification_state": "unverified",
+          "validity": "unknown",
+          "checked_at": null,
+          "check_note": "",
+          "revision": 1,
+          "created_at": "<timestamp>",
+          "updated_at": "<timestamp>",
+          "scope": {},
+          "target_fingerprint": "<fingerprint>",
+          "attachments": [
+            {
+              "attachment_id": "<attachment_id>",
+              "source_id": "<source_id>",
+              "project_id": "<project_id>",
+              "sha256": "<sha256>",
+              "byte_size": 76,
+              "media_type": "image/png",
+              "original_name": "contract.png",
+              "state": "ready",
+              "created_at": "<timestamp>",
+              "missing": false,
+              "readable": true,
+              "read_state": "ready",
+              "reason": "",
+              "target_fingerprint": "<fingerprint>"
+            }
+          ]
+        }
+      ],
+      "total": 1,
+      "offset": 0,
+      "limit": 30,
+      "personal_read_version": "<personal_read_version>"
+    }
+  }
+}

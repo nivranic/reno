@@ -263,6 +263,39 @@ class TestBoundary:
         r = client.get(f"/api/video/{VIDEO_ID}/file")
         assert r.status_code == 200 and len(r.content) > 1000
 
+    def test_video_head_conditional_and_if_range(self, client):
+        full = client.get(f"/api/video/{VIDEO_ID}/file")
+        assert full.status_code == 200
+        etag, last_modified = full.headers["ETag"], full.headers["Last-Modified"]
+        size = len(full.content)
+        assert etag and last_modified
+
+        head = client.head(f"/api/video/{VIDEO_ID}/file")
+        assert head.status_code == 200
+        assert head.content == b""
+        assert head.headers["Content-Length"] == str(size)
+        assert head.headers["ETag"] == etag
+
+        stale = client.get(f"/api/video/{VIDEO_ID}/file",
+                           headers={"Range": "bytes=0-99", "If-Range": '"stale"'})
+        assert stale.status_code == 200
+        assert len(stale.content) == size
+        matched = client.get(f"/api/video/{VIDEO_ID}/file",
+                             headers={"Range": "bytes=0-99", "If-Range": etag})
+        assert matched.status_code == 206 and len(matched.content) == 100
+        dated = client.get(f"/api/video/{VIDEO_ID}/file",
+                           headers={"Range": "bytes=0-99", "If-Range": last_modified})
+        assert dated.status_code == 206
+        cached = client.get(f"/api/video/{VIDEO_ID}/file", headers={"If-None-Match": etag})
+        assert cached.status_code == 304 and cached.content == b""
+
+    def test_video_head_range_reports_headers_without_body(self, client):
+        head = client.head(f"/api/video/{VIDEO_ID}/file", headers={"Range": "bytes=10-49"})
+        assert head.status_code == 206
+        assert head.content == b""
+        assert head.headers["Content-Range"].startswith("bytes 10-49/")
+        assert head.headers["Content-Length"] == "40"
+
     def test_search_fts_specials_no_500(self, client):
         for q in ('"', "*", "NEAR", "(", "a OR b", "-", "^x", "Colon:",
                   "🎉 emoji", "' OR 1=1 --", "防 水"):

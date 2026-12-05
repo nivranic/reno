@@ -1,0 +1,125 @@
+{
+  "id": "reads.capabilities",
+  "description": "实例能力与读写开关；客户端据此决定是否启用个人域/现场记录。",
+  "method": "GET",
+  "path": "/api/capabilities",
+  "request": {
+    "headers": {}
+  },
+  "variants": [
+    {
+      "name": "auth-token-missing",
+      "config": {
+        "auth_token": "contract-secret"
+      },
+      "request": {
+        "headers": {}
+      },
+      "expected": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "unauthorized"
+        }
+      }
+    },
+    {
+      "name": "auth-token-wrong",
+      "config": {
+        "auth_token": "contract-secret"
+      },
+      "request": {
+        "headers": {
+          "X-Reno-Token": "wrong-token"
+        }
+      },
+      "expected": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "unauthorized"
+        }
+      }
+    },
+    {
+      "name": "auth-token-query",
+      "config": {
+        "auth_token": "contract-secret"
+      },
+      "request": {
+        "path": "/api/capabilities?token=contract-secret",
+        "headers": {}
+      },
+      "expected": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "node_role": "all",
+          "processing": true,
+          "model_write": true,
+          "tasks": true,
+          "task_reason": "",
+          "library_id": "<uuid>",
+          "instance_id": "<uuid>",
+          "personal_primary_id": "<uuid>",
+          "primary_epoch": 1,
+          "personal_read": true,
+          "personal_write": true,
+          "personal_upload": true,
+          "personal_integrity_ok": true,
+          "field_checks": true,
+          "field_checks_read": true,
+          "field_checks_write": true,
+          "personal_cloud_read_enabled": false,
+          "personal_read_version": "<personal_read_version>",
+          "personal_mode": "local",
+          "personal_reason": "",
+          "library_epoch": 1,
+          "kb_revision": 0
+        }
+      }
+    }
+  ],
+  "expected": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "node_role": "all",
+      "processing": true,
+      "model_write": true,
+      "tasks": true,
+      "task_reason": "",
+      "library_id": "<uuid>",
+      "instance_id": "<uuid>",
+      "personal_primary_id": "<uuid>",
+      "primary_epoch": 1,
+      "personal_read": true,
+      "personal_write": true,
+      "personal_upload": true,
+      "personal_integrity_ok": true,
+      "field_checks": true,
+      "field_checks_read": true,
+      "field_checks_write": true,
+      "personal_cloud_read_enabled": false,
+      "personal_read_version": "<personal_read_version>",
+      "personal_mode": "local",
+      "personal_reason": "",
+      "library_epoch": 1,
+      "kb_revision": 0
+    }
+  }
+}

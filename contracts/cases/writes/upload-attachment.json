@@ -1,0 +1,118 @@
+{
+  "id": "writes.upload-attachment",
+  "description": "上传附件。X-Operation-Id 必填，X-Primary-Epoch 必填；重放返回首次 201。",
+  "method": "POST",
+  "path": "/api/sources/<source_id>/attachments",
+  "request": {
+    "headers": {
+      "X-Operation-Id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "X-Primary-Epoch": "<epoch>"
+    },
+    "file": {
+      "name": "contract-upload.png",
+      "media_type": "image/png",
+      "source": "png"
+    }
+  },
+  "variants": [
+    {
+      "name": "same-file-replay",
+      "request": {
+        "headers": {
+          "X-Operation-Id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          "X-Primary-Epoch": "<epoch>"
+        },
+        "file": {
+          "name": "contract-upload.png",
+          "media_type": "image/png",
+          "source": "png"
+        }
+      },
+      "expected": {
+        "same_as": "main"
+      }
+    },
+    {
+      "name": "same-operation-different-file",
+      "request": {
+        "headers": {
+          "X-Operation-Id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          "X-Primary-Epoch": "<epoch>"
+        },
+        "file": {
+          "name": "contract-upload.png",
+          "media_type": "image/png",
+          "source": "png_alt"
+        }
+      },
+      "expected": {
+        "status": 409,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "操作编号已用于不同请求",
+          "code": "IDEMPOTENCY_KEY_REUSED",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    },
+    {
+      "name": "unsupported-gif",
+      "request": {
+        "headers": {
+          "X-Operation-Id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "X-Primary-Epoch": "<epoch>"
+        },
+        "file": {
+          "name": "contract-upload.gif",
+          "media_type": "image/gif",
+          "source": "gif"
+        }
+      },
+      "expected": {
+        "status": 415,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "private, no-store",
+          "content-length": "<length>"
+        },
+        "body": {
+          "detail": "仅支持 JPEG、PNG 和 PDF；HEIC 请先转为 JPEG/PNG",
+          "code": "UNSUPPORTED_MEDIA_TYPE",
+          "personal_read_version": "<personal_read_version>"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "private, no-store",
+      "content-length": "<length>"
+    },
+    "body": {
+      "attachment": {
+        "attachment_id": "<uuid>",
+        "source_id": "<source_id>",
+        "project_id": "<project_id>",
+        "sha256": "<sha256>",
+        "byte_size": 76,
+        "media_type": "image/png",
+        "original_name": "contract-upload.png",
+        "state": "ready",
+        "created_at": "<timestamp>",
+        "missing": false,
+        "readable": true,
+        "read_state": "ready",
+        "reason": "",
+        "target_fingerprint": "<fingerprint>"
+      },
+      "operation_id": "<uuid>",
+      "personal_read_version": "<personal_read_version>"
+    }
+  }
+}

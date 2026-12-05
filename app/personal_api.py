@@ -166,7 +166,7 @@ async def upload(source_id: str, request: Request):
         request.headers.get("X-Operation-Id"), request.headers.get("X-Primary-Epoch")))
 
 
-@router.get("/attachments/{attachment_id}/file")
+@router.api_route("/attachments/{attachment_id}/file", methods=["GET", "HEAD"])
 async def attachment_file(attachment_id: str, request: Request):
     return await attachment_response(request, attachment_id)
 

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote Mac",
+    "description": "Shows whether your Mac is reachable in the left sidebar and starts the local reno/SSH bridge with one click. The access key stays on the Mac service; TOTP and Passkey checks run server-side. On a marked home Wi-Fi, a DPAPI-protected device key can unlock without prompting."
+  }
+}

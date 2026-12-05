@@ -7,11 +7,19 @@ import { renderWithApp } from "@/test/utils";
 import { installPersonalFixtures, projectFixture } from "@/features/project/test-fixtures";
 import type { CheckItem, Checklist } from "@/lib/personal-api";
 import { CheckItemCard } from "./check-item-card";
+import CheckDetailPage from "./check-detail-page";
 
 const item: CheckItem = { item_id: "item-1", instance_id: "list-1", title: "个人清洁要求", conditions: {}, method_text: "目视", basis_kind: "personal_requirement", criteria_state: "known", criteria: { text: "无垃圾", conditions_confirmed: true, requirement_confirmed: true, required_observations: [{ key: "observation", label: "现场观察", kind: "text" }] }, refs: [], revision: 1, checks: [], current_result: "unchecked", needs_recheck: false, criteria_snapshot_hash: "hash-v1", pass_eligibility: { allowed: true, reasons: [], label: "符合我的这项要求" } };
 const checklist: Checklist = { instance_id: "list-1", project_id: projectFixture.project_id, title: "现场样例", space: "卫生间", stage: "泥瓦", revision: 1, state: "active", lifecycle_state: "active", items: [item], progress: { total: 1, complete: 0 }, created_at: "2026-09-30T00:00:00Z", updated_at: "2026-09-30T00:00:00Z" };
 const renderItem = (value = item) => renderWithApp(<CheckItemCard item={value} checklist={checklist} libraryId="test-field-lib" epoch={1} writable uploadable />);
 beforeEach(() => { installPersonalFixtures(); sessionStorage.clear(); });
+
+it("opens the record form from a checklist-list capture link", async () => {
+  server.use(http.get(`/api/checklists/${checklist.instance_id}`, () => HttpResponse.json({ checklist })));
+  renderWithApp(<CheckDetailPage />, { path: "/checks/:instanceId", route: `/checks/${checklist.instance_id}?capture=1` });
+  expect(await screen.findByLabelText("记录说明")).toBeVisible();
+  expect(screen.getByText(/^照片与附件/).closest("details")).toHaveAttribute("open");
+});
 
 describe("field form acceptance boundaries", () => {
   it("requires an actual observation for pass and a reason for not applicable", async () => {

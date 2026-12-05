@@ -1,0 +1,35 @@
+# PR fast set (review E.4): 28 backend files. 2026-12-01 Windows run:
+# 567 passed in 414s (6:53), inside the 15-minute target.
+# The two M0 contract files add ~22s and keep golden drift out of PRs.
+# Run from the repo root:
+#   bash:        xargs python -m pytest -q < tests/pr_fast.txt
+#   PowerShell:  python -m pytest -q @(Get-Content tests/pr_fast.txt | Where-Object { $_ -and -not $_.StartsWith('#') })
+# This is not the release gate; the full pytest suite stays in .github/workflows/ci.yml.
+tests/contract/test_contract_scope.py
+tests/contract/test_contract_golden.py
+tests/test_web_ui_fallback.py
+tests/test_storage_response.py
+tests/test_frame_cache_api.py
+tests/test_robustness.py
+tests/test_enhancements.py
+tests/test_multidim.py
+tests/test_api_read_robustness.py
+tests/test_product_retrieval.py
+tests/test_import_tasks.py
+tests/test_maintenance_tasks.py
+tests/test_budget_tasks.py
+tests/test_budget_api.py
+tests/test_budget_home_api.py
+tests/test_budget_home_api17.py
+tests/test_personal_projects.py
+tests/test_checklist_instances.py
+tests/test_api_write_robustness.py
+tests/test_personal_share_preview_api.py
+tests/test_personal_checklist_share_preview_api.py
+tests/test_personal_authority_read_api.py
+tests/test_personal_cloud_read_api.py
+tests/test_source_attachments.py
+tests/test_source_resolution.py
+tests/test_derivation.py
+tests/test_derivation_consumers.py
+tests/test_reconciliation.py

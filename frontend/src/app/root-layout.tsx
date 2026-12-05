@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/cn";
 import { apiGet, setToken, TOKEN_KEY } from "@/lib/api";
 import { initializeReadingNamespace, interruptReadingRequests, readingNamespaceUnavailable, resetReadingSessions } from "@/lib/reading-session";
+import { useImeEnterGuard } from "@/lib/use-ime-enter";
 import { captureReadingPositions, clearReadingPositions, useReadingScroll } from "@/lib/url-state";
 import { Input } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
@@ -125,6 +126,7 @@ export function RootLayout() {
   const location = useLocation();
   const [params] = useSearchParams();
   const mainScrollKey = `main:${location.pathname}`;
+  const ime = useImeEnterGuard<HTMLInputElement>();
   useReadingScroll(mainScrollKey, mainRef, readingReady ? "ready" : "loading");
   useEffect(() => {
     let active = true;
@@ -203,8 +205,9 @@ export function RootLayout() {
             autoFocus
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
+            {...ime.compositionHandlers}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && tokenInput.trim()) {
+              if (e.key === "Enter" && !ime.isImeKey(e) && tokenInput.trim()) {
                 setToken(tokenInput.trim());
                 window.location.reload();
               }
