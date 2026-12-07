@@ -14,11 +14,14 @@ window.__ModuleLoader__.load({
     const DEFAULT_SERVICE = 'http://localhost:8766';
     const BRIDGE_BASE = 'http://127.0.0.1:8767';
     const BRIDGE_TIMEOUT_MS = 50000;
+    const BRIDGE_STATUS_TIMEOUT_MS = 1500;
+    const BRIDGE_RETRY_MS = 10000;
     const HEALTH_POLL_MS = 2000;
     const HEALTH_TIMEOUT_MS = 2500;
     const METRICS_POLL_MS = 2500;
     const METRICS_TIMEOUT_MS = 4000;
     const FEATURE_DEVICE = 'device-unlock';
+const FEATURE_RESTART_ZCODE = 'restart-zcode';
     const AUTO_UNLOCK_TIMEOUT_MS = 12000;
     const QUIET_REASONS = new Set([
       'not_home',
@@ -334,11 +337,55 @@ window.__ModuleLoader__.load({
     }
 
     let healthInFlight = false;
+    let bridgeDownUntil = 0;
+    let directProbeAfter = 0;
+
+    /**
+     * Decide whether the Mac service is worth querying. The local bridge knows
+     * whether anything listens on the tunnel port, so asking it first keeps an
+     * offline Mac from producing a refused-connection entry on every poll.
+     */
+    /**
+     * The bridge only reports the tunnel it owns (localhost:8766); a customized
+     * service base keeps the previous direct probing.
+     */
+    function bridgeCoversService() {
+      try {
+        const url = new URL(serviceBase);
+        return (url.hostname === 'localhost' || url.hostname === '127.0.0.1') && url.port === '8766';
+      } catch {
+        return false;
+      }
+    }
+
+    async function serviceReachable() {
+      if (!bridgeCoversService()) return true;
+      const now = Date.now();
+      if (now >= bridgeDownUntil) {
+        try {
+          const status = await bridgeRequest('/status', { timeoutMs: BRIDGE_STATUS_TIMEOUT_MS });
+          bridgeDownUntil = 0;
+          return status.tunnel !== false;
+        } catch (error) {
+          // A bridge too old to serve /status keeps the previous direct probing.
+          if (error instanceof ServiceError && error.status === 404) return true;
+          bridgeDownUntil = now + BRIDGE_RETRY_MS;
+        }
+      }
+      // Bridge unavailable: fall back to direct probes, but not on every tick.
+      if (Date.now() < directProbeAfter) return false;
+      directProbeAfter = Date.now() + BRIDGE_RETRY_MS;
+      return true;
+    }
 
     async function refreshConnection() {
       if (healthInFlight) return null;
       healthInFlight = true;
       try {
+        if (!(await serviceReachable())) {
+          connection.set({ tone: 'grey', label: 'Mac 服务未连接', paired: false });
+          return null;
+        }
         const health = await fetchHealth(serviceBase, HEALTH_TIMEOUT_MS);
         setConnectionFromHealth(health);
         return health;
@@ -755,6 +802,7 @@ window.__ModuleLoader__.load({
       const [networkState, setNetworkState] = React.useState(null);
       const [devices, setDevices] = React.useState([]);
       const [networkBusy, setNetworkBusy] = React.useState(false);
+      const [restartArmed, setRestartArmed] = React.useState(false);
       const tokenRef = React.useRef('');
       const popupRef = React.useRef(null);
       const bridgeTriedRef = React.useRef(false);
@@ -1233,6 +1281,33 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const serviceSupportsRestart = () =>
+        Boolean(health && Array.isArray(health.features) && health.features.includes(FEATURE_RESTART_ZCODE));
+
+      const restartZcode = async () => {
+        if (busy || !tokenRef.current) return;
+        setRestartArmed(false);
+        setBusy(true);
+        say('info', '正在重启 Mac 上的 ZCode…');
+        try {
+          const data = await apiRequest(serviceBase, '/api/system/restart-zcode', {
+            method: 'POST',
+            body: {},
+            token: tokenRef.current,
+          });
+          say('ok', data && data.forced ? 'ZCode 已强制重启（进程未在 4 秒内退出）' : 'ZCode 已重启');
+        } catch (restartError) {
+          if (restartError instanceof ServiceError && restartError.status === 401) {
+            autoUnlockSuppressedRef.current = true;
+            await clearSession();
+            setPhase('locked');
+          }
+          say('error', messageOf(restartError));
+        } finally {
+          setBusy(false);
+        }
+      };
+
       const runProbe = async () => {
         if (busy || !tokenRef.current) return;
         setBusy(true);
@@ -1587,7 +1662,17 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'rm-actions', style: { marginTop: 14 } },
               h(Button, { kind: 'primary', onClick: runProbe, disabled: busy }, h(KeyGlyph), '检查 Mac 服务'),
-              h(Button, { kind: 'quiet', onClick: lock, disabled: busy }, '取消免验证 / 锁定')),
+              h(Button, { kind: 'quiet', onClick: lock, disabled: busy }, '取消免验证 / 锁定'),
+              restartArmed
+                ? h(React.Fragment, null,
+                  h(Button, { kind: 'danger', onClick: restartZcode, disabled: busy }, '确认重启 ZCode'),
+                  h(Button, { kind: 'quiet', onClick: () => setRestartArmed(false), disabled: busy }, '取消'))
+                : h(Button, {
+                  kind: 'quiet',
+                  onClick: () => setRestartArmed(true),
+                  disabled: busy || !serviceSupportsRestart(),
+                  title: serviceSupportsRestart() ? '关闭并重新打开 Mac 上的 ZCode' : 'Mac 服务版本较旧，不支持重启 ZCode',
+                }, '重启 ZCode')),
             probe
               ? h('div', { className: 'rm-probe' },
                 h('div', { className: 'rm-probe-head' },

@@ -15,6 +15,7 @@
 - **家庭局域网免密**：在 Mac 上人工标记家庭网络后，连接桥用 Windows DPAPI 保护的本机设备密钥自动换短期会话。只在桥自己持有 SSH 隧道、当前出口是 Wi-Fi 且 SSID/网关 MAC/网段匹配时尝试；其他网络、外部隧道、VPN 出口都会回退到 TOTP/Passkey。设备登记/撤销和基线修改需要 TOTP/Passkey 人工会话。
 - **连接检查**：通过 Mac 服务代理请求上游 `/api/capabilities`；服务端附加 access key，页面只看到状态和返回结果。
 - **操作区**：复制 SSH 隧道命令、复制服务地址、立即锁定、断开 SSH 隧道。断开只停止 bridge 持有的隧道并暂停自动重连；在线页和离线页都能停止重试，点「一键连接」可恢复。
+- **重启 ZCode**：解锁后操作区多一个「重启 ZCode」，点一次变成「确认重启」，再点才执行。Mac 服务先 `pkill -x ZCode`，4 秒内没退就 SIGKILL，然后 `open -a /Applications/ZCode.app`。用来清掉 ZCode 会话堆积的进程。服务 `/health` 的 `features` 里带 `restart-zcode` 时按钮才可点，旧服务显示为禁用并提示版本过旧。
 - **服务地址设置**：只接受 `localhost` / `127.0.0.1` / `::1` 的 `http(s)` 地址，拒绝带路径、查询或凭据的 URL。
 - **侧栏底部指标**：已解锁时每 2.5 秒读取 Mac 服务的 `/api/system`，在 Settings 上方显示 CPU、内存、磁盘占用率和系统全局上下行网速；锁定、未配对或服务旧版本没有该端点时显示 `—`。
 
@@ -89,6 +90,13 @@ pwsh -NoProfile -File native/windows-bridge/install.ps1 `
 - 修复断开/重连时控制台窗口闪现：`lan_identity` 的 `route`/`arp`/`netsh`/`ping` 子进程加了 `CREATE_NO_WINDOW` 和 `STARTUPINFO(SW_HIDE)`；进程窗口采样确认不再出现 `route.exe`/`cmd` 窗口。页面卡片改为单列纵向排列。
 
 仍未验证：页面上的「启用本机免密」「标记当前网络」「撤销」按钮没有真实点按（对应 API 已跑通）；计划任务的登录触发没有通过注销/重新登录验证，只验证了任务运行和手动启动路径；真实中文 `netsh` 标签、手机热点切换、路由器更换、VPN/睡眠唤醒、24 小时真实到期（用短 TTL 逻辑覆盖，未等待 24 小时）、云端中继、iOS/Android 客户端、真实 Windows Hello/Touch ID 硬件、上游真实 reno 服务的鉴权行为（测试用 stub）。
+
+2026-12-07 「重启 ZCode」按钮和内存告警：
+
+- Mac 服务新增 `POST /api/system/restart-zcode`（需有效 session）；部署后 `/health` 的 `features` 为 `["device-unlock","lan-baseline","restart-zcode"]`，无 session 直接 POST 返回 403。
+- 在真机上 `_zcode_process_count()` 返回 1，`/Applications/ZCode.app` 存在，`node --check client.js` 和 `py_compile` 通过。
+- 内存告警端到端跑通：`MEMWATCH_FREE_MIN=100` 强制触发一次，云端返回 `{"code":0,"msg":"success"}`，日志记 `rc=0`；恢复阈值后空跑无消息。
+- **未验证**：点按按钮后的真实 kill + relaunch（会打断正在使用的 ZCode，留给页面手动点一次），以及页面上按钮的实际渲染和二次确认状态。
 
 ## 安全模型与边界
 

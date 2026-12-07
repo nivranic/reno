@@ -97,7 +97,7 @@ DEVICE_NONCE_TTL = 60
 MAX_DEVICES = 5
 MAX_NONCES_PER_DEVICE = 10
 LAN_BASELINE_META = "lan_baseline"
-FEATURES = ("device-unlock", "lan-baseline")
+FEATURES = ("device-unlock", "lan-baseline", "restart-zcode")
 DEVICE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 MAC_RE = re.compile(r"^(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
 DEFAULT_UPSTREAM = "http://127.0.0.1:8765"
@@ -226,6 +226,55 @@ def system_metrics() -> Dict[str, Any]:
             "down": round(down, 1),
             "timestamp": int(time.time()),
         }
+
+
+def _zcode_process_count() -> int:
+    """Number of running ZCode main processes; -1 when pgrep itself fails."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/pgrep", "-x", "ZCode"], capture_output=True, timeout=5
+        )
+    except (OSError, subprocess.SubprocessError):
+        return -1
+    return len(
+        [line for line in result.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+    )
+
+
+def restart_zcode() -> Dict[str, Any]:
+    """Quit and relaunch ZCode on this Mac. Unsaved ZCode sessions are lost."""
+    app_path = Path("/Applications/ZCode.app")
+    if not app_path.exists():
+        raise ApiError(HTTPStatus.NOT_FOUND, "没有找到 /Applications/ZCode.app")
+    before = _zcode_process_count()
+    try:
+        subprocess.run(
+            ["/usr/bin/pkill", "-TERM", "-x", "ZCode"], capture_output=True, timeout=5
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline and _zcode_process_count() > 0:
+        time.sleep(0.2)
+    forced = _zcode_process_count() > 0
+    if forced:
+        try:
+            subprocess.run(
+                ["/usr/bin/pkill", "-KILL", "-x", "ZCode"], capture_output=True, timeout=5
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+        time.sleep(0.5)
+    try:
+        subprocess.Popen(
+            ["/usr/bin/open", "-a", str(app_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise ApiError(HTTPStatus.INTERNAL_SERVER_ERROR, "启动 ZCode 失败: %s" % exc)
+    return {"ok": True, "before": before, "forced": forced}
 
 
 STATIC_FILES = {
@@ -1334,6 +1383,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/probe":
                 self.require_cors()
                 self._post_probe()
+                return
+            if path == "/api/system/restart-zcode":
+                self.require_cors()
+                require_session(self.headers)
+                self.send_json(HTTPStatus.OK, restart_zcode(), cors=True)
                 return
             if path == "/api/lan/baseline":
                 self.require_cors()

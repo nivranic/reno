@@ -71,6 +71,26 @@ tail -f "$HOME/Library/Logs/RemoteMac/service.error.log"
 
 `health` 只返回 `paired`、`passkeys`、`features`、设备数量和基线是否存在等状态，不返回 secret。DSH 侧栏底部每 2.5 秒读取 `/api/system`；该端点需要 session，未解锁时显示 `—`。
 
+## 内存告警
+
+`install.sh` 额外装一个 `com.remote-mac.memwatch` LaunchAgent，每 300 秒跑一次 `memwatch.sh`。它读 `memory_pressure` 的可用内存比例，同时数 `ZCode` 和 `node` 进程，任一超阈值就发一条飞书消息：
+
+| 变量 | 默认 | 含义 |
+|---|---|---|
+| `MEMWATCH_FREE_MIN` | 12 | 可用内存低于该百分比告警 |
+| `MEMWATCH_ZC_MAX` | 120 | ZCode 进程数达到该值告警 |
+| `MEMWATCH_NODE_MAX` | 150 | node 进程数达到该值告警 |
+| `MEMWATCH_COOLDOWN` | 3600 | 两次告警的最小间隔（秒） |
+
+消息走云端中转：飞书机器人只放行云服务器出口 IP，Mac 直连会被拒，所以脚本用 `~/.ssh/reno_cloud_relay` 连到云服务器，由那边的 `/usr/local/bin/feishu-notify.py --stdin` 代发。中转地址不进仓库，写在 `~/Library/Application Support/RemoteMac/cloud-relay.conf`：
+
+```
+CLOUD_HOST=<服务器地址>
+CLOUD_PORT=<ssh 端口>
+```
+
+`install.sh` 首次运行会创建这个文件但留空；没填 `CLOUD_HOST` 时脚本只往日志写一行 `skip` 就退出，不会发消息。日志在 `~/Library/Logs/RemoteMac/memwatch.log`，`rc=0` 表示云端返回成功。
+
 ## API
 
 DSH 插件使用以下接口。所有 DSH 请求都要求 `Origin` 在允许列表（`dsh-app://app`、本机 web origin、服务自身 origin）；令牌使用 `Authorization: Bearer`。
@@ -83,6 +103,7 @@ DSH 插件使用以下接口。所有 DSH 请求都要求 `Origin` 在允许列�
 | GET | `/api/system` | 校验 token，返回 CPU/内存/磁盘占用率和全局上下行网速（字节/秒） |
 | POST | `/api/lock` | 立即撤销 token |
 | POST | `/api/probe` | 仅允许请求上游 `/api/capabilities`，服务端附加 access token |
+| POST | `/api/system/restart-zcode` | 校验 token，退出并重新打开 `/Applications/ZCode.app`；返回 `before`（重启前进程数）和 `forced`（是否动用了 SIGKILL） |
 | POST | `/api/passkey/start` | 创建 Passkey 验证流程，返回 flow + 一次性 client secret + localhost 验证 URL |
 | GET | `/api/passkey/status` | DSH 用 flow + client secret 轮询；成功后拿一次 token |
 | POST | `/api/passkey/options` | localhost 验证页取 challenge |
