@@ -73,7 +73,7 @@ tail -f "$HOME/Library/Logs/RemoteMac/service.error.log"
 
 ## 内存告警
 
-`install.sh` 额外装一个 `com.remote-mac.memwatch` LaunchAgent，每 300 秒跑一次 `memwatch.sh`。它读 `memory_pressure` 的可用内存比例，同时数 `ZCode` 和 `node` 进程，任一超阈值就发一条飞书消息：
+`install.sh` 额外装一个 `com.remote-mac.memwatch` LaunchAgent，每 300 秒跑一次 `memwatch.sh`。它读 `memory_pressure` 的可用内存比例，同时数 `ZCode` 和 `node` 进程，任一超阈值就发一条飞书消息，消息里带当前内存占用最高的 5 个进程（RSS、占物理内存的百分比、进程名），省去再上 Mac 查一遍：
 
 | 变量 | 默认 | 含义 |
 |---|---|---|

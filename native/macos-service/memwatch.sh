@@ -40,6 +40,18 @@ free=$(/usr/bin/memory_pressure 2>/dev/null | /usr/bin/awk -F': *' '/free percen
 zc=$(/usr/bin/pgrep -x ZCode 2>/dev/null | /usr/bin/wc -l | /usr/bin/tr -d ' ')
 nd=$(/usr/bin/pgrep -x node 2>/dev/null | /usr/bin/wc -l | /usr/bin/tr -d ' ')
 
+# Top five processes by resident memory, so the alert says what to look at
+# instead of only that memory is low. rss comes in kilobytes.
+MEM_TOTAL=$(/usr/bin/sysctl -n hw.memsize 2>/dev/null || echo 0)
+top_mem() {
+  /bin/ps -Ao rss=,comm= 2>/dev/null | /usr/bin/sort -rn -k1 | /usr/bin/head -5 | \
+  /usr/bin/awk -v total="$MEM_TOTAL" '
+    { mb = $1 / 1024; pct = (total > 0 ? ($1 * 1024 / total) * 100 : 0);
+      name = $0; sub(/^[ \t]*[0-9]+[ \t]+/, "", name);
+      n = split(name, parts, "/");
+      printf "  %5.0f MB %4.1f%%  %s\n", mb, pct, parts[n] }'
+}
+
 reason=""
 [ "$free" -lt "$FREE_MIN" ] 2>/dev/null && reason="可用内存 ${free}%"
 [ "$zc" -ge "$ZC_MAX" ] 2>/dev/null && reason="${reason:+$reason · }ZCode 进程 ${zc} 个"
@@ -52,8 +64,14 @@ last=0
 [ -f "$STATE" ] && last=$(/bin/cat "$STATE" 2>/dev/null || echo 0)
 [ $((now - last)) -lt "$COOLDOWN" ] && exit 0
 
+ranks=$(top_mem)
+[ -n "$ranks" ] || ranks="  (读不到进程列表)"
+
 msg="⚠️ Mac 内存告警  $(/bin/date '+%F %H:%M')
 ${reason}
+
+内存前五:
+${ranks}
 
 来源: $(/bin/hostname -s) · 阈值 可用<${FREE_MIN}% / ZCode>=${ZC_MAX} / node>=${NODE_MAX}"
 
